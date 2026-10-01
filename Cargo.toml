@@ -1,0 +1,53 @@
+[workspace]
+resolver = "3"
+members = ["crates/mages-call", "crates/mages-call-repose", "crates/mages-call-ffi", "examples/call-lab"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/mlm-games/Mages"
+rust-version = "1.96"
+
+[workspace.dependencies]
+mages-call = { path = "crates/mages-call", version = "0.1.0" }
+mages-call-repose = { path = "crates/mages-call-repose", version = "0.1.0" }
+anyhow = "1"
+bytemuck = "1"
+
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time", "macros"] }
+futures-util = "0.3"
+thiserror = "2"
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+
+matrix-rtc-core = { git = "https://github.com/element-hq/matrix-rust-rtc", tag = "v0.4.0-rc.1" }
+matrix-rtc-media = { git = "https://github.com/element-hq/matrix-rust-rtc", tag = "v0.4.0-rc.1" }
+matrix-rtc-livekit = { git = "https://github.com/element-hq/matrix-rust-rtc", tag = "v0.4.0-rc.1" }
+# The SAME git revision matrix-rust-rtc pins. This is the single most important
+# line in this manifest: `matrix-rtc-livekit`'s `Call::join` takes a
+# `matrix_sdk::Room`, and Rust has no notion of two compatible-but-distinct
+# copies of a crate. A crates.io `matrix-sdk` here and a git one there resolves
+# to two crates, and every `Room` crossing the boundary is a type error.
+#
+# A consuming workspace (Mages) must therefore resolve its `matrix-sdk` to this
+# same source, or the `Call` facade will not accept its rooms. See README.md.
+matrix-sdk = { git = "https://github.com/matrix-org/matrix-rust-sdk", rev = "c6ad52ecc09eaa36601f55effb0a48a533eb87dd", default-features = false, features = [
+    "e2e-encryption",
+    "sqlite",
+    "bundled-sqlite",
+    "automatic-room-key-forwarding",
+    "experimental-widgets",
+    "rustls-aws-lc-rs",
+] }
+
+# Replicated verbatim from matrix-rust-rtc's workspace manifest. Cargo does not
+# propagate a dependency's [patch] to this workspace, and matrix-rust-sdk
+# carries these pins in its own [patch] tables, so without them the SDK fails to
+# build. Source: matrix-rust-rtc@v0.4.0-rc.1 Cargo.toml:65-73.
+[patch.crates-io]
+async-compat = { git = "https://github.com/element-hq/async-compat", rev = "5a27c8b290f1f1dcfc0c4ec22c464e38528aa591" }
+const_panic = { git = "https://github.com/jplatte/const_panic", rev = "e0b317a9a7bde2d48a7d15b6a60d70e4a41d3b5f" }
+zxcvbn = { git = "https://github.com/shssoichiro/zxcvbn-rs", rev = "4e8e784b23541d118800df84feedf8160879d1af" }
+
+[profile.release]
+lto = "thin"

@@ -1,0 +1,78 @@
+//! The Mages call screen, as Repose views.
+//!
+//! The video tile is Repose's own raw-wgpu seam — a
+//! `repose_render_wgpu::Callback` payload placed by `repose_canvas::Embedded` —
+//! so this crate adds no view type to Repose and forks no renderer. What it does
+//! add is the part Repose deliberately does not have: the I420 upload path, the
+//! aspect fit, and the report from the painted rect back to the media engine.
+//!
+//! One caveat that is a product decision, not a code one: a standalone Repose
+//! Android runner is not proof that this surface embeds inside Mages' Compose
+//! `Activity`. Both need proving separately.
+
+pub mod screen;
+pub mod video_tile;
+
+pub use screen::call_screen;
+pub use video_tile::{
+    fit_rect as fit_video, payload, placeholder_colour, render_hint, Report, VideoTileCallback,
+};
+
+/// Fit a video rect inside a tile rect. See [`video_tile::fit_rect`].
+pub fn fit(video: repose_core::Rect, tile: repose_core::Rect, fill: bool) -> repose_core::Rect {
+    video_tile::fit_rect(video, tile, fill)
+}
+
+use mages_call::{CallHandle, TileKind};
+
+/// A call screen over a handle.
+///
+/// The handle carries the call; this carries only the presentation. A Repose
+/// runner supplies the loop.
+pub fn run_desktop(handle: CallHandle) -> anyhow::Result<()> {
+    use repose_core::runtime::Scheduler;
+    use repose_core::RenderContext;
+    use repose_platform::{run_desktop_app_with_config, AppConfig};
+
+    let mut config = AppConfig::default();
+    config.window_title = "Mages call".to_owned();
+    config.enable_inspector = true;
+    run_desktop_app_with_config(
+        move |_scheduler: &mut Scheduler, _context: &RenderContext| call_screen(handle.clone()),
+        config,
+    )
+}
+
+/// The same screen on Android, from a `winit` native activity.
+///
+/// The `android_main` symbol is the `winit` entry point; Mages' Kotlin side has
+/// no special knowledge of Repose beyond loading the library and letting the
+/// activity be found.
+#[cfg(target_os = "android")]
+pub fn run_android(handle: CallHandle) -> anyhow::Result<()> {
+    use repose_core::runtime::Scheduler;
+    use repose_core::RenderContext;
+    use repose_platform::android::{run_android_app_with_options, AndroidOptions};
+    use winit::platform::android::activity::AndroidApp;
+
+    run_android_app_with_options(
+        android_app(),
+        move |_scheduler: &mut Scheduler, _context: &RenderContext| call_screen(handle.clone()),
+        AndroidOptions {
+            // Frames arrive from the call, so a static repaint would be a redraw
+            // loop with nothing to draw. The call's redraw closure asks for one.
+            continuous_redraw: false,
+            ..AndroidOptions::default()
+        },
+    )
+}
+
+#[cfg(target_os = "android")]
+fn android_app() -> winit::platform::android::activity::AndroidApp {
+    unimplemented!("supplied by the native-activity entry point")
+}
+
+/// The tile kinds a call can render, so a host can pre-size its layouts.
+pub fn tile_kinds() -> [TileKind; 2] {
+    TileKind::ALL
+}

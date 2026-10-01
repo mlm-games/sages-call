@@ -1,0 +1,45 @@
+[package]
+name = "mages-call"
+description = "Mages-native MatrixRTC call state, media routing and capture ingress"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[features]
+default = ["fake"]
+
+# Fake members and I420 colour bars, for call-lab and tests. No server, no SFU,
+# no C++ toolchain — and the same actor code, so a UI bug found here is real.
+fake = []
+
+# The MSC4195 LiveKit transport. The only feature that pulls libwebrtc (native
+# C++ via webrtc-sys), so it is off by default and CI jobs without a C++ toolchain
+# must not enable it.
+matrixrtc = ["dep:matrix-rtc-livekit", "dep:matrix-sdk"]
+
+[dependencies]
+async-trait = "0.1"
+tokio = { workspace = true }
+futures-util = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+# Transport-neutral media model. Pure Rust: no libwebrtc, no SDK, builds for
+# wasm. Every frame, constraint and tile conversion lives against these types, so
+# the mapping is compiled and testable without the LiveKit transport.
+matrix-rtc-core = { workspace = true }
+matrix-rtc-media = { workspace = true }
+
+# The `matrix-sdk` feature is what turns on the SDK-backed `Call` facade,
+# the sticky-event bridge and the default `OpenIdTokenSource`. Without it the
+# crate is a transport with no way to join.
+matrix-rtc-livekit = { workspace = true, optional = true, features = ["matrix-sdk"] }
+matrix-sdk = { workspace = true, optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+matrix-rtc-core = { workspace = true }
+matrix-rtc-media = { workspace = true }
