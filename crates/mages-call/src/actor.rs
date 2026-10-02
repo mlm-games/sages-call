@@ -7,8 +7,9 @@
 //! * `Call::leave` **consumes** the `Call`.
 //!
 //! Neither composes with an `Arc<Call>` behind a `watch` channel. So the call
-//! lives on a dedicated OS thread driving a `LocalSet` over Mages' own runtime,
-//! and everything else reaches it through channels.
+//! lives on a dedicated thread — an OS thread natively, a Web Worker on the
+//! web — driving a `LocalSet` over Mages' own runtime, and everything else
+//! reaches it through channels.
 //!
 //! The actor owns, deliberately:
 //!
@@ -30,7 +31,15 @@ use futures_util::StreamExt;
 use matrix_rtc_media::{MediaStreamKind, PublishOptions};
 use tokio::sync::{broadcast, mpsc, oneshot, watch, Mutex};
 
-use crate::backend::{CallBackend, ConnectRequest};
+// Same shape on both: `web_workers` re-exports `std::thread` on native, and
+// hands the actor a Web Worker on the web. The thread is not incidental — the
+// backend's `Call` is `!Send` and must never leave the `LocalSet` it joined.
+#[cfg(not(target_family = "wasm"))]
+use std::thread;
+#[cfg(target_family = "wasm")]
+use web_workers as thread;
+
+use crate::backend::{CallBackend, ConnectRequest, ElementCallCompat, SenderVerification};
 use crate::capture::{AudioMixer, AudioSink, CaptureSource, PcmFrame};
 use crate::errors::CallError;
 use crate::frame::{FrameSlot, TileVideo, VideoFrame};
@@ -79,6 +88,8 @@ pub struct StartRequest {
     pub livekit_service_url_fallback: Option<String>,
     /// The MatrixRTC slot. `None` uses the engine default, `m.call#ROOM`.
     pub slot_id: Option<String>,
+    pub element_call_compat: ElementCallCompat,
+    pub sender_verification: SenderVerification,
 }
 
 impl StartRequest {
@@ -285,6 +296,9 @@ fn stopped() -> CallError {
 /// `rt` is Mages' existing runtime. The actor does **not** build a second one:
 /// the call borrows the room's `Client`, and two reactors would give the SDK two
 /// independent timer contexts.
+///
+/// On the web that thread is a Web Worker rather than an OS thread; everything
+/// below is written against the one `thread` abstraction for both.
 pub fn spawn(rt: tokio::runtime::Handle, sink: Arc<dyn AudioSink>) -> CallHandle {
     let (commands, rx) = mpsc::unbounded_channel::<Command>();
     let (state_tx, state_rx) = watch::channel(CallState::default());
@@ -296,7 +310,7 @@ pub fn spawn(rt: tokio::runtime::Handle, sink: Arc<dyn AudioSink>) -> CallHandle
     // boundary even when it is `None`.
     let actor_slots = slots.clone();
     let actor_state = state_rx.clone();
-    std::thread::Builder::new()
+    thread::Builder::new()
         .name("mages-call".into())
         .spawn(move || {
             let actor = Actor {
@@ -680,15 +694,29 @@ impl Actor {
             CallIntent::StartCall => ConnectionState::OpeningSlot,
             CallIntent::JoinExisting => ConnectionState::Joining,
         });
+        // `set_connection` republishes the state it found, so a previous
+        // attempt's failure would ride along under this one's banner.
+        let mut published = self.state.borrow().clone();
+        published.diagnostics.clear();
+        let _ = self.state_tx.send_replace(published);
 
         let connect = ConnectRequest {
             intent,
             slot_id: request.slot_id,
             ring: request.ring,
             livekit_service_url_fallback: request.livekit_service_url_fallback,
+            element_call_compat: request.element_call_compat,
+            sender_verification: request.sender_verification,
         };
         let mut backend = make_backend(connect.clone());
-        backend.connect(connect).await?;
+        if let Err(error) = backend.connect(connect).await {
+            // `set_connection` above put us in `OpeningSlot`/`Joining`, and
+            // `refresh` cannot re-derive a connection it has no backend for —
+            // it keeps whatever is there. Leaving it would show "joining" for
+            // as long as the handle lives.
+            self.set_connection(ConnectionState::Failed);
+            return Err(error);
+        }
 
         // Subscribe before the first read: an event arriving between `connect`
         // and the subscription would otherwise be missed, and the actor only
@@ -951,6 +979,7 @@ impl Actor {
             state.local = LocalMediaState::default();
             state.audio_levels.clear();
             state.active_speakers.clear();
+            self.merge_pending_diagnostics(&mut state);
             let _ = self.state_tx.send_replace(state);
             return;
         }
@@ -974,6 +1003,30 @@ impl Actor {
         self.note_stale_tiles(&mut state);
 
         let _ = self.state_tx.send_replace(state);
+    }
+
+    /// Publish what has been noted since the last snapshot, into a state that
+    /// has no engine behind it.
+    ///
+    /// The engine path gets them from `snapshot`, which replaces the list. This
+    /// one cannot: with no backend, `refresh` re-runs every
+    /// [`NO_MEDIA_THRESHOLD`] with nothing new to add, so replacing would erase
+    /// a diagnostic before the host had any reason to read it. Merging keeps it,
+    /// and the same bound `note` applies stops the list growing across retries.
+    fn merge_pending_diagnostics(&mut self, state: &mut CallState) {
+        let pending = std::mem::take(&mut self.diagnostics);
+        if pending.is_empty() {
+            return;
+        }
+        state.diagnostics.retain(|d| {
+            !pending
+                .iter()
+                .any(|p| p.kind == d.kind && p.member_id == d.member_id)
+        });
+        state.diagnostics.extend(pending);
+        while state.diagnostics.len() > 32 {
+            state.diagnostics.remove(0);
+        }
     }
 
     /// Start a pump for every stream that now exists, and stop every pump whose

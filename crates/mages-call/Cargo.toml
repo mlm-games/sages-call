@@ -20,6 +20,11 @@ fake = []
 # must not enable it.
 matrixrtc = ["dep:matrix-rtc-livekit", "dep:matrix-sdk"]
 
+# The UniFFI data layer: flat records and enums a language binding can carry.
+# Types only — objects, traits and `setup_scaffolding!` stay in the cdylib, since
+# a second scaffolding in the dependency graph is a duplicate symbol.
+ffi = ["dep:uniffi"]
+
 [dependencies]
 async-trait = "0.1"
 tokio = { workspace = true }
@@ -39,7 +44,24 @@ matrix-rtc-media = { workspace = true }
 matrix-rtc-livekit = { workspace = true, optional = true, features = ["matrix-sdk"] }
 matrix-sdk = { workspace = true, optional = true }
 
+# Version-locked to Mages' own `uniffi`. Two major versions of the derive in one
+# dependency graph produce types that will not link.
+uniffi = { version = "0.32", optional = true }
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+# Drop-in `std::thread` on the web: the actor's dedicated thread becomes a Web
+# Worker, so `spawn`, `Builder` and the `LocalSet` it drives are unchanged.
+# Spawning needs `+atomics` and cross-origin isolation; without them
+# `Builder::spawn` returns `ErrorKind::Unsupported`.
+web-workers = "0.3"
+
 [dev-dependencies]
-tokio = { workspace = true, features = ["test-util"] }
+async-trait = "0.1"
+# `rt-multi-thread` lives here, not in the workspace list: the actor hands its
+# thread a `Handle` to a runtime the *tests* build, and a `Handle::block_on` off
+# the runtime's own thread needs the multi-thread flavor. Keeping it a dev-only
+# feature is what lets the library itself compile for wasm32, where it is a
+# `compile_error!`.
+tokio = { workspace = true, features = ["test-util", "rt-multi-thread"] }
 matrix-rtc-core = { workspace = true }
 matrix-rtc-media = { workspace = true }

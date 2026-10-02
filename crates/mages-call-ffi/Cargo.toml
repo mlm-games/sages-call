@@ -1,6 +1,6 @@
 [package]
 name = "mages-call-ffi"
-description = "The UniFFI surface Mages' Kotlin side drives a native call through"
+description = "A standalone cdylib over the call's UniFFI surface"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,11 +12,4 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-mages-call = { workspace = true }
-
-uniffi = { version = "0.29", features = ["build"] }
-thiserror = { workspace = true }
-tokio = { workspace = true }
-
-[build-dependencies]
-uniffi = { version = "0.29", features = ["build"] }
+mages-call = { workspace = true, features = ["ffi"] }

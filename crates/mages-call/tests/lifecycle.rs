@@ -200,7 +200,7 @@ async fn pushed_frames_reach_the_publication_handle() {
     // land. Asserted against the backend, which is where the transport would see
     // it — asserting against our own state would only prove we set a flag.
     use mages_call::backend::CallBackend;
-    use mages_call::frame::{PixelFormat, Plane, Rotation, VideoFrame};
+    use mages_call::frame::{PixelFormat, Plane, Rotation};
     use mages_call::ConnectRequest;
 
     let mut backend = mages_call::fake::FakeBackend::new(FakeConfig::default());
@@ -214,6 +214,8 @@ async fn pushed_frames_reach_the_publication_handle() {
                     slot_id: None,
                     ring: false,
                     livekit_service_url_fallback: None,
+                    element_call_compat: mages_call::ElementCallCompat::default(),
+                    sender_verification: mages_call::SenderVerification::default(),
                 })
                 .await
                 .expect("connect");
@@ -443,7 +445,7 @@ async fn a_tile_that_publishes_but_sends_nothing_is_reported() {
 
     // Nothing here should report `NoMedia` for a tile that has a frame.
     tokio::time::sleep(Duration::from_millis(300)).await;
-    let state = call.eventually("a state with no false NoMedia", |state| true).await;
+    let state = call.eventually("a state with no false NoMedia", |_| true).await;
     let false_positive = state
         .diagnostics
         .iter()
@@ -465,4 +467,141 @@ async fn shutdown_stops_the_actor_without_a_leave() {
     // A command after shutdown fails rather than hanging: a UI that outlives its
     // call must get an error, not a freeze.
     assert!(handle.leave().await.is_err());
+}
+
+/// A backend whose join fails, so the failure path can be observed from the
+/// handle that outlives it. Only `connect` matters; the rest is the trait's
+/// shape.
+struct Refusing;
+
+#[async_trait::async_trait(?Send)]
+impl mages_call::CallBackend for Refusing {
+    async fn connect(
+        &mut self,
+        _request: mages_call::ConnectRequest,
+    ) -> Result<(), mages_call::CallError> {
+        Err(mages_call::CallError::TransportUnavailable)
+    }
+
+    async fn leave(&mut self) -> Result<(), mages_call::CallError> {
+        Ok(())
+    }
+
+    fn take_call_events(
+        &mut self,
+    ) -> Option<tokio::sync::broadcast::Receiver<matrix_rtc_media::CallEvent>> {
+        None
+    }
+
+    fn take_tiles(
+        &mut self,
+    ) -> Option<tokio::sync::watch::Receiver<matrix_rtc_media::TileRoster>> {
+        None
+    }
+
+    fn participants(&self) -> Vec<matrix_rtc_media::Participant> {
+        Vec::new()
+    }
+
+    fn tiles(&self) -> matrix_rtc_media::TileRoster {
+        matrix_rtc_media::TileRoster::default()
+    }
+
+    fn remote_track(
+        &self,
+        _member_id: &str,
+        _kind: MediaStreamKind,
+    ) -> Option<Arc<dyn matrix_rtc_media::RemoteTrackHandle>> {
+        None
+    }
+
+    async fn publish(
+        &self,
+        _options: PublishOptions,
+    ) -> Result<Arc<dyn matrix_rtc_media::LocalTrackHandle>, mages_call::CallError> {
+        Err(mages_call::CallError::NotJoined)
+    }
+
+    async fn unpublish(
+        &self,
+        _handle: Arc<dyn matrix_rtc_media::LocalTrackHandle>,
+    ) -> Result<(), mages_call::CallError> {
+        Err(mages_call::CallError::NotJoined)
+    }
+
+    fn mute(
+        &self,
+        _handle: &Arc<dyn matrix_rtc_media::LocalTrackHandle>,
+        _muted: bool,
+    ) -> Result<(), mages_call::CallError> {
+        Err(mages_call::CallError::NotJoined)
+    }
+
+    fn set_constraints(
+        &self,
+        _member_id: &str,
+        _kind: MediaStreamKind,
+        _constraints: matrix_rtc_media::MediaConstraints,
+    ) {
+    }
+
+    fn set_lifecycle(&self, _lifecycle: &SessionLifecycle) {}
+
+    fn is_connected(&self) -> bool {
+        false
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_start_reports_failure_rather_than_connecting_forever() {
+    // `start` puts the state in `Joining` before anything can fail, and with no
+    // backend behind it there is nothing to re-derive the connection from — so
+    // unless the failure sets it, a handle that survives a refused join reports
+    // "joining" for as long as it lives. The reason has to travel with it, or
+    // the observer sees a state change it cannot explain.
+    let handle = mages_call::actor::spawn(
+        tokio::runtime::Handle::current(),
+        Arc::new(mages_call::NullAudioSink::new(SinkFormat::DEFAULT)),
+    );
+    let started = handle
+        .start(
+            |_request| Box::new(Refusing),
+            CallIntent::JoinExisting,
+            StartRequest::join_existing(),
+        )
+        .await;
+    assert!(
+        matches!(started, Err(mages_call::CallError::TransportUnavailable)),
+        "the backend's own error must reach the caller, got {started:?}"
+    );
+
+    let state = handle.state();
+    assert_eq!(
+        state.connection,
+        ConnectionState::Failed,
+        "a refused join must not leave the handle claiming it is still joining"
+    );
+    assert!(
+        state
+            .diagnostics
+            .iter()
+            .any(|d| d.kind == DiagnosticKind::TransportUnavailable),
+        "the reason must reach an observer, got {:?}",
+        state.diagnostics
+    );
+
+    // Still true after the stale check has run again with nothing to publish.
+    tokio::time::sleep(mages_call::actor::NO_MEDIA_THRESHOLD + Duration::from_millis(100)).await;
+    let state = handle.state();
+    assert_eq!(state.connection, ConnectionState::Failed);
+    assert!(
+        state
+            .diagnostics
+            .iter()
+            .any(|d| d.kind == DiagnosticKind::TransportUnavailable),
+        "a later refresh must not erase an unread failure, got {:?}",
+        state.diagnostics
+    );
+
+    handle.shutdown().await;
 }

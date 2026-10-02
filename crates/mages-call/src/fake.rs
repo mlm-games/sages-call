@@ -378,7 +378,11 @@ struct FakeTrack {
     backend: broadcast::Sender<CallEvent>,
 }
 
-#[async_trait]
+// The transport traits are `?Send` on wasm32 — the browser has one thread for
+// the window, so a future that must be `Send` cannot exist there. The impl has
+// to declare the same bound or the generated signatures do not match.
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 impl RemoteTrackHandle for FakeTrack {
     fn kind(&self) -> MediaStreamKind {
         self.kind
@@ -505,7 +509,8 @@ impl FakeLocalTrack {
     }
 }
 
-#[async_trait]
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 impl LocalTrackHandle for FakeLocalTrack {
     fn kind(&self) -> MediaStreamKind {
         self.kind

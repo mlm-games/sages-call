@@ -13,18 +13,19 @@
 //!   crates.io. Mages must resolve `matrix-sdk` to that same source, or
 //!   `Call::join` will not accept Mages' `Room`. See the workspace manifest.
 
+use std::cell::RefCell;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use matrix_rtc_core::SlotEncryption;
+use matrix_rtc_core::{EncryptionConfig, SlotEncryption};
 use matrix_rtc_media::{
     CallEvent, LocalTrackHandle, MediaConstraints, MediaStreamKind, Participant, PublishOptions,
     RemoteTrackHandle, TileRoster,
 };
-use tokio::sync::{broadcast, watch, Mutex};
+use tokio::sync::{broadcast, watch};
 
 use crate::actor::CallIntent;
-use crate::backend::{CallBackend, ConnectRequest};
+use crate::backend::{CallBackend, ConnectRequest, ElementCallCompat, SenderVerification};
 use crate::errors::CallError;
 use crate::state::SessionLifecycle;
 
@@ -59,7 +60,11 @@ impl CallTarget {
 
 pub struct Livekit {
     target: Option<CallTarget>,
-    call: Mutex<Option<matrix_rtc_livekit::Call>>,
+    /// A `RefCell`, not a `tokio::sync::Mutex`: the actor drives this from
+    /// inside `Runtime::block_on`, where `blocking_lock` **panics**, and its
+    /// reads are synchronous on the `CallBackend` trait so they cannot await a
+    /// lock either. Safe because the backend never leaves the actor's thread.
+    call: RefCell<Option<matrix_rtc_livekit::Call>>,
     events: Option<broadcast::Receiver<CallEvent>>,
     tiles: Option<watch::Receiver<TileRoster>>,
 }
@@ -68,7 +73,7 @@ impl Livekit {
     pub fn new(target: CallTarget) -> Self {
         Self {
             target: Some(target),
-            call: Mutex::new(None),
+            call: RefCell::new(None),
             events: None,
             tiles: None,
         }
@@ -76,16 +81,17 @@ impl Livekit {
 
     /// Run `f` with the joined call, if there is one.
     ///
-    /// The lock is held across `f`: several engine read methods take `&self` on
-    /// the `Call`, and the `Call` is owned by this `Mutex` precisely so `leave`
-    /// can consume it. Every reader here is short, non-blocking, and not on a
-    /// latency path.
+    /// The borrow is held for the duration of `f`: several engine read methods
+    /// take `&self` on the `Call`, and the `Call` is owned by this cell
+    /// precisely so `leave` can consume it. Every reader is short, non-blocking
+    /// and not on a latency path, and nothing can re-enter while `f` runs — the
+    /// actor awaits one backend call at a time.
     fn with_call<R>(&self, f: impl FnOnce(&matrix_rtc_livekit::Call) -> R) -> Option<R> {
-        self.call.blocking_lock().as_ref().map(f)
+        self.call.borrow().as_ref().map(f)
     }
 
     fn is_joined(&self) -> bool {
-        self.call.blocking_lock().is_some()
+        self.call.borrow().is_some()
     }
 }
 
@@ -106,7 +112,31 @@ impl CallBackend for Livekit {
         }
         if let Some(url) = request.livekit_service_url_fallback.as_deref() {
             options.livekit_service_url_fallback = Some(url.to_owned());
+        } else if let Some(url) = well_known_livekit_url(&room).await {
+            // Only when the host named none: an explicit URL is a deployment
+            // decision and wins over whatever `.well-known` happens to say.
+            // Without this, a homeserver whose `/rtc/transports` answers `200 {}`
+            // — the default when `matrix_rtc.transports` is unset — leaves the
+            // engine with nowhere to go, because it does not read `.well-known`
+            // itself.
+            options.livekit_service_url_fallback = Some(url);
         }
+        options.element_call_compat = match request.element_call_compat {
+            ElementCallCompat::Off => matrix_rtc_livekit::compat::ElementCallCompat::Off,
+            ElementCallCompat::StickyEvents => {
+                matrix_rtc_livekit::compat::ElementCallCompat::StickyEvents
+            }
+            ElementCallCompat::StateEvents => {
+                matrix_rtc_livekit::compat::ElementCallCompat::StateEvents
+            }
+        };
+        // Always set, so the policy is one value the host chose rather than
+        // whatever the engine's default happens to be on this version.
+        options.encryption_config = Some(EncryptionConfig {
+            require_cross_signed_sender: request.sender_verification
+                == SenderVerification::RequireCrossSigned,
+            ..EncryptionConfig::default()
+        });
         // Only a start may ring. Joining quietly is what joining someone else's
         // call means; `notify` on a join would summon the room a second time.
         options.notify = (request.intent == CallIntent::StartCall && request.ring)
@@ -120,7 +150,7 @@ impl CallBackend for Livekit {
             .await
             .map_err(classify)?;
 
-        *self.call.blocking_lock() = Some(engine);
+        *self.call.borrow_mut() = Some(engine);
         // Subscribe before anything can await a gap. The engine's channel is
         // buffered, and the actor re-reads the roster on every event regardless,
         // so a late subscriber cannot miss a state change.
@@ -132,7 +162,7 @@ impl CallBackend for Livekit {
     async fn leave(&mut self) -> Result<(), CallError> {
         // Move the call out so `leave` can consume it. Idempotent: a second call
         // finds `None` and succeeds without touching the network.
-        let taken = self.call.blocking_lock().take();
+        let taken = self.call.borrow_mut().take();
         self.events = None;
         self.tiles = None;
         match taken {
@@ -176,8 +206,8 @@ impl CallBackend for Livekit {
         &self,
         options: PublishOptions,
     ) -> Result<Arc<dyn LocalTrackHandle>, CallError> {
-        let guard = self.call.lock().await;
-        let call = guard.as_ref().ok_or(CallError::NotJoined)?;
+        let joined = self.call.borrow();
+        let call = joined.as_ref().ok_or(CallError::NotJoined)?;
         call.publish(options).await.map_err(classify)
     }
 
@@ -244,6 +274,23 @@ async fn open_slot(
     )
     .await
     .map_err(classify)
+}
+
+/// The LiveKit service URL the homeserver advertises in `.well-known`, if any.
+///
+/// Read only when the host configured no fallback. The engine's own discovery
+/// asks `/rtc/transports` and then falls back to `livekit_service_url_fallback`,
+/// and it does not read `.well-known` at all — so a deployment that publishes
+/// `org.matrix.msc4143.rtc_foci` and leaves `matrix_rtc.transports` unset (which
+/// Synapse answers with `200 {}`, not a 404) would otherwise be unreachable.
+async fn well_known_livekit_url(room: &matrix_sdk::Room) -> Option<String> {
+    let transports = room.client().well_known_rtc_transports().await.ok()?;
+    transports.into_iter().find_map(|transport| match transport {
+        matrix_sdk::ruma::api::client::rtc::RtcTransport::LiveKit(livekit) => {
+            Some(livekit.service_url)
+        }
+        _ => None,
+    })
 }
 
 fn classify(error: matrix_rtc_livekit::CallError) -> CallError {

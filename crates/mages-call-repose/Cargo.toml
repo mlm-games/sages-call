@@ -11,7 +11,7 @@ publish = false
 [dependencies]
 mages-call = { workspace = true }
 anyhow = { workspace = true }
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 tracing = { workspace = true }
 
 # Repose, by path while it is unpublished-in-this-workspace, by git rev once it

@@ -30,11 +30,25 @@ pub mod state;
 #[cfg(feature = "fake")]
 pub mod fake;
 
+#[cfg(feature = "ffi")]
+pub mod ffi;
+
 #[cfg(feature = "matrixrtc")]
 pub mod matrixrtc;
 
+// Defines `crate::UniFfiTag`, which every `#[derive(uniffi::…)]` in this crate
+// expands to. It has to be *this* crate's: the derive hardcodes
+// `crate::UniFfiTag`, so a type here cannot be lifted and lowered against a tag
+// declared in the cdylib that links us.
+//
+// The `#[no_mangle]` scaffolding this emits is per-namespace and is retained by
+// `uniffi_reexport_scaffolding!()` in the cdylib — the documented way to carry
+// UniFFI components through a library dependency.
+#[cfg(feature = "ffi")]
+uniffi::setup_scaffolding!();
+
 pub use actor::{CallHandle, CallIntent, StartRequest};
-pub use backend::{CallBackend, ConnectRequest};
+pub use backend::{CallBackend, ConnectRequest, ElementCallCompat, SenderVerification};
 pub use capture::{
     AudioMixer, AudioSink, CaptureError, CaptureSource, LocalCaptureIngress, NullAudioSink, PcmFrame,
     SinkFormat,
@@ -49,12 +63,16 @@ pub use state::{
 #[cfg(feature = "fake")]
 pub use fake::{FakeBackend, FakeConfig};
 
-/// Open a call in a Mages room, on Mages' own runtime.
-///
-/// `rt` must be the runtime Mages already runs its sync on. A second reactor
-/// would give the SDK two independent timer contexts, and the call's media-key
-/// handlers have to be live against the same syncing client that carries the
-/// membership events.
+// Deliberately not re-exported at the root: `ffi::open_call` shares a name with
+// the [`open_call`] below, and only one of them may be named `open_call`. The
+// FFI one is reached as `ffi::open_call` (or through a cdylib's re-export) and
+// the embedding one as `open_call`.
+#[cfg(feature = "ffi")]
+pub use ffi::{
+    CallFactory, FfiAudioSink, FfiCall, FfiCallConfig, FfiCallError, FfiCallIntent, FfiCallObserver,
+    FfiElementCallCompat, FfiRedraw, ForeignAudioSink, install, is_installed,
+};
+
 /// Open a real MatrixRTC call in a Mages room, and start it.
 ///
 /// `rt` must be the runtime Mages already runs its sync on — see the note on

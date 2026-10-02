@@ -695,6 +695,8 @@ fn the_fake_backend_produces_a_ranked_roster_with_frames() {
         slot_id: None,
         ring: false,
         livekit_service_url_fallback: None,
+        element_call_compat: mages_call::ElementCallCompat::default(),
+        sender_verification: mages_call::SenderVerification::default(),
     };
 
     // `connect` and the roster reads are synchronous on the trait, so this test

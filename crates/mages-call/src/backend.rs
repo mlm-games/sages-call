@@ -30,6 +30,55 @@ use crate::errors::CallError;
 use crate::frame::FrameSlot;
 use crate::state::{RenderHint, SessionLifecycle, TileId};
 
+/// Which membership dialect to put on the wire.
+///
+/// The engine defaults to [`Off`](Self::Off): current MSC4143 and MSC4354 only,
+/// the one mode that interoperates with a spec-current peer. Element Call reads
+/// neither of the shapes that implies, so being seen by it means matching the
+/// mode its deployment runs.
+///
+/// Element Call carries two, and both of its implementations default to the
+/// first: `compatibility` — membership as `org.matrix.msc3401.call.member` room
+/// state, SFU identity `{user}:{device}` — is [`StateEvents`](Self::StateEvents),
+/// while `matrix_2_0`, its stated target, is MSC4354 sticky events carrying the
+/// pre-2026 field names: [`StickyEvents`](Self::StickyEvents).
+///
+/// The cost is not additive. A leave cannot ride alongside the spec one, and in
+/// [`StickyEvents`](Self::StickyEvents) media keys go out as
+/// `io.element.call.encryption_keys` *instead of* `m.rtc.encryption_key`,
+/// because a to-device message has one type — so a call joined in that mode
+/// exchanges keys with that generation and not with spec-current peers.
+/// [`StateEvents`](Self::StateEvents) is the further one: nothing about such a
+/// call is visible to a spec-current peer at all.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ElementCallCompat {
+    #[default]
+    Off,
+    StickyEvents,
+    StateEvents,
+}
+
+/// What a peer's device must prove before its media key is trusted.
+///
+/// Not a security preference so much as a deployment fact: MSC4153 says clients
+/// that exclude insecure devices elsewhere SHOULD also exclude them as key
+/// sources, so the engine's default discards any key from a device that is not
+/// cross-signed.
+///
+/// The failure this creates is quiet. Membership, roster and tiles all render —
+/// only the media is undecryptable, which presents as a call that connects and
+/// then never makes a sound.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SenderVerification {
+    /// Discard keys from devices that are not cross-signed. The right choice
+    /// wherever users verify sessions.
+    #[default]
+    RequireCrossSigned,
+    /// Accept a key from any device in the call. For deployments where
+    /// cross-signing is not set up at all, or nothing decrypts.
+    AllowUnverified,
+}
+
 /// How to reach a room, and whether this client is the one starting the call.
 ///
 /// `Clone` because the actor hands it to the backend factory and to `connect`,
@@ -43,17 +92,23 @@ pub struct ConnectRequest {
     /// Only honoured for `StartCall`: ask the homeserver to notify the room.
     pub ring: bool,
     /// A hand-configured SFU endpoint, for a homeserver that advertises none.
+    ///
+    /// Tried after the homeserver's own transport endpoint. `None` means the
+    /// engine takes one from `.well-known` instead.
     pub livekit_service_url_fallback: Option<String>,
+    pub element_call_compat: ElementCallCompat,
+    pub sender_verification: SenderVerification,
 }
 
 /// A joined call.
 ///
-/// Every method takes `&mut self` so the actor can hold one
-/// `Option<Box<dyn CallBackend>>` and so `leave` can be `&mut self` too: the
-/// engine's `Call::leave` **consumes** the `Call`, and the implementation
-/// absorbs that by moving it out of its own `Option`. Without this the actor
-/// would need a `Mutex` around every read to satisfy the consuming signature,
-/// and every roster read would become a lock.
+/// `connect`, `leave` and the two `take_*` take `&mut self`, so the actor can
+/// hold one `Option<Box<dyn CallBackend>>` and so `leave` can be `&mut self`
+/// too: the engine's `Call::leave` **consumes** the `Call`, and the
+/// implementation absorbs that by moving it out of its own `Option`. Without it
+/// the actor would need a `Mutex` around every read to satisfy the consuming
+/// signature, and every roster read would become a lock. The rest take `&self`
+/// because they only read, and a backend's state lives behind its own cell.
 #[async_trait(?Send)]
 pub trait CallBackend {
     async fn connect(&mut self, request: ConnectRequest) -> Result<(), CallError>;

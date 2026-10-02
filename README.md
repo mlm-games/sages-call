@@ -30,9 +30,9 @@ examples/call-lab/           milestone 0: the whole screen, no server
 
 Verified by running it:
 
-- `cargo test --features fake` — 85 tests over the tile model, the frame handoff,
+- `cargo test --features fake` — 86 tests over the tile model, the frame handoff,
   the constraint mapping, the audio mixer, the error classifier and the actor's
-  publication lifecycle.
+  publication lifecycle (plus 9 renderer tests in `mages-call-repose`).
 - `cargo check --features matrixrtc` — the LiveKit adapter, against the real
   `matrix-rust-rtc` v0.4.0-rc.1 source, libwebrtc and all.
 - `cargo run -p call-lab` — the screen opens, the roster ranks, the pumps start.
@@ -51,10 +51,10 @@ Not verified here, and each needs a real homeserver:
 `Call::join` takes a `matrix_sdk::Room`, and Rust has no notion of two
 compatible-but-distinct copies of a crate. `matrix-rust-rtc` pins
 `matrix-org/matrix-rust-sdk` at `c6ad52ecc09eaa36601f55effb0a48a533eb87dd`
-(0.19.1, edition 2024, `rust-version = 1.96`); Mages currently uses crates.io
-`0.19.0`. **Mages' `rust/Cargo.toml` must move to that git rev**, and its
-`rust-version` from `1.85` to at least `1.96`. Mages' checked-in toolchain is
-already 1.98.0, so no toolchain download is needed.
+(0.19.1, edition 2024, `rust-version = 1.96`); Mages was on crates.io `0.19.0`,
+which carries neither. **Mages' `rust/Cargo.toml` has moved to that git rev**,
+with `rust-version` from `1.85` to `1.96`. Mages' checked-in toolchain is already
+1.98.0, so no toolchain download was needed.
 
 Mages' `Cargo.toml` also carries a commented-out `[patch.crates-io]` block pointing
 at the mlm-games fork. Those lines must stay commented: pointing a dependency's
@@ -62,16 +62,68 @@ source at a fork while the engine pins upstream is how you get two `matrix-sdk`
 copies and a `Room` the engine will not accept. Nothing in Mages currently uses a
 fork-only API, so removing the possibility costs nothing.
 
-The two patches `matrix-rust-sdk` carries in its own `[patch]` table
+The three patches `matrix-rust-sdk` carries in its own `[patch]` table
 (`async-compat`, `const_panic`, `zxcvbn`) must be replicated in the **consuming**
 workspace's root, because Cargo does not propagate a dependency's `[patch]`. This
-workspace already does; see its `Cargo.toml`.
+workspace already does; see its `Cargo.toml`. Cargo prints
+`warning: patch … was not used in the crate graph` for any patch nothing in the
+current graph depends on — informational, not a build failure.
+
+The same migration is what turns membership on, and this is not obvious from
+either manifest. The membership bridge reads `room.sticky_events()`, which is fed
+only by sliding sync's `sticky_events` extension, and `matrix-sdk-ui`'s
+`room_list_service` requests that extension behind **`matrix-sdk-ui`'s own
+`unstable-msc4354` feature** — which crates.io `0.19.0` does not even have.
+`matrix-rtc-livekit`'s `matrix-sdk` feature enables it on the git rev
+(`matrix-sdk` → `matrix-sdk-ui`/`unstable-msc4354`), but features do not unify
+across two copies of a crate, so Mages' `SyncService` built on crates.io gets no
+extension and the roster stays empty while our own membership publishes
+correctly. After the rev swap it arrives for free; there is no separate line to
+add.
 
 **2. The `matrixrtc` feature pulls libwebrtc, so it cannot be the default.** It
 brings in `livekit` → `webrtc-sys` → a native C++ build, ~8–15 MB per ABI, and a
 toolchain requirement. Keep it off for CI jobs without a C++ compiler. Mages
 should gate it on the native targets and keep the web build on its existing call
 path — the LiveKit crate is not a WASM media engine.
+
+## What a deployment has to provide
+
+Four homeserver-side gates, in the order they fail:
+
+1. **MSC4354 sticky events.** Membership is a sticky event, with no state-event
+   fallback unless the Element Call compat mode is chosen — and that mode also
+   stops the media keys reaching spec-current peers. A homeserver without
+   sticky support cannot host a call.
+2. **MSC4143 transport discovery.** `GET /rtc/transports` is tried first. Synapse
+   answers `200 {}` when `matrix_rtc.transports` is unset, which reads as "no
+   transport", so the engine needs a fallback. `.well-known`'s
+   `org.matrix.msc4143.rtc_foci` is read for one when the host does not name a
+   URL (`matrixrtc.rs`); `matrix-rust-rtc` itself does not look there.
+   `StartRequest::livekit_service_url_fallback` beats both.
+3. **Power level for `m.rtc.slot`**, default the room creator. Anyone else
+   pressing "start call" gets `M_FORBIDDEN`, which the classifier reports as
+   `Signalling`.
+4. **MSC4140 delayed events** are wanted but not required: without them the dead
+   man's switch degrades to membership-lifetime alone and a crash lingers for
+   `sticky_duration_ms` (an hour).
+
+## What Kotlin decides about a join
+
+Passed as one `FfiCallConfig` record, because these are per-join rather than
+per-install: the same install interoperates with Element Call in one room and
+with a spec-current peer in another.
+
+| Field | Default | What it costs |
+|---|---|---|
+| `slot_id` | `m.call#ROOM` | — |
+| `livekit_service_url_fallback` | `None` → `.well-known` → transport endpoint | — |
+| `element_call_compat` | `Off` (spec-current only) | `StateEvents` matches Element Call's own `compatibility` default, `StickyEvents` its `matrix_2_0` mode; either makes Element Call see the call, and both send media keys as `io.element.call.encryption_keys` *instead of* `m.rtc.encryption_key` |
+| `require_cross_signed_sender` | `true` (MSC4153) | `true` discards a key from a device that is not cross-signed: the roster and tiles render and the audio is silently undecryptable |
+
+The last one is the trap. It is an engine default with a real consequence — a
+deployment that never set up cross-signing hears nothing and has no error to
+point at — so it is an explicit field rather than a buried option.
 
 ## How the call is shaped, and why
 
@@ -125,6 +177,11 @@ These are the ones that are invisible until they are not:
   and a shader that ignores it shows side-lying video.
 - **`visible: false` pauses a stream, it does not disable it.** Disabling is what
   silences the call; pausing is what saves the battery.
+- **Nothing the actor holds may block on a lock.** The actor thread runs inside
+  `Runtime::block_on`, where `tokio`'s `blocking_lock` *panics*, and the
+  `CallBackend` accessors are synchronous so they cannot await one either. The
+  `Call` therefore sits in a `RefCell` on that thread — which is safe precisely
+  because a backend never leaves it.
 
 ## The renderer
 
@@ -147,7 +204,7 @@ type to Repose and forks no renderer.
 ## Running it
 
 ```sh
-cargo test --features fake          # 85 tests, no C++ toolchain, no server
+cargo test --features fake          # 86 tests, no C++ toolchain, no server
 cargo check --features matrixrtc    # the LiveKit adapter, needs clang++
 cargo run -p call-lab               # the screen, with fake participants
 ```
@@ -184,9 +241,12 @@ goes silent.
 
 So it demonstrates the shape instead: a factory installed once at startup, so
 Mages owns the `Client`, the `SyncService` and the room lookup, and Kotlin can
-never hand Rust an SDK room. Deliberately absent, because they belong to Kotlin:
-permissions, the foreground service, audio routing, PiP, ringing. No video crosses
-FFI — that goes to the GPU. What crosses is state.
+never hand Rust an SDK room. `FfiCall::new(room_id, intent, config)` takes a
+`FfiCallConfig` and the factory passes it straight through as a `StartRequest`,
+so the decisions about what goes on the wire are made by the caller and not
+re-derived later. Deliberately absent, because they belong to Kotlin: permissions,
+the foreground service, audio routing, PiP, ringing. No video crosses FFI — that
+goes to the GPU. What crosses is state.
 
 ## Licensing
 
