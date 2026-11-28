@@ -33,7 +33,7 @@ matrix-rtc-livekit = { git = "https://github.com/element-hq/matrix-rust-rtc", ta
 # to two crates, and every `Room` crossing the boundary is a type error.
 #
 # A consuming workspace (Mages) must therefore resolve its `matrix-sdk` to this
-# same source, or the `Call` facade will not accept its rooms. See README.md.
+# same source, or the `Call` facade will not accept its rooms. See crates/mages-call/README.md.
 matrix-sdk = { git = "https://github.com/matrix-org/matrix-rust-sdk", rev = "c6ad52ecc09eaa36601f55effb0a48a533eb87dd", default-features = false, features = [
     "e2e-encryption",
     "sqlite",
