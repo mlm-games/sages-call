@@ -209,10 +209,31 @@ impl WgpuCallback for VideoTileCallback {
                     targets: &[Some(screen.target_format.into())],
                 }),
                 primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                // Repose's UI pass carries a stencil but no depth. A video quad
-                // is drawn over the tile's rect and clipped by Repose, so it needs
-                // neither.
+                // Repose's callback pass uses Depth24PlusStencil8. The pipeline
+                // must declare a compatible attachment even though the video
+                // quad neither writes depth nor tests stencil.
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth24PlusStencil8,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Always),
+                    stencil: wgpu::StencilState {
+                        front: wgpu::StencilFaceState {
+                            compare: wgpu::CompareFunction::Always,
+                            fail_op: wgpu::StencilOperation::Keep,
+                            depth_fail_op: wgpu::StencilOperation::Keep,
+                            pass_op: wgpu::StencilOperation::Keep,
+                        },
+                        back: wgpu::StencilFaceState {
+                            compare: wgpu::CompareFunction::Always,
+                            fail_op: wgpu::StencilOperation::Keep,
+                            depth_fail_op: wgpu::StencilOperation::Keep,
+                            pass_op: wgpu::StencilOperation::Keep,
+                        },
+                        read_mask: 0,
+                        write_mask: 0,
+                    },
+                    bias: wgpu::DepthBiasState::default(),
+                }),
                 multisample: wgpu::MultisampleState {
                     count: screen.sample_count,
                     mask: !0,

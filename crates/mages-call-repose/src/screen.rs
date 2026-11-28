@@ -223,7 +223,7 @@ fn top_bar(
                         .size(Sp(12.0))
                         .color(colour::text_secondary())
                 } else {
-                    Spacer()
+                    UiBox(Modifier::new())
                 },
             )),
         ),
@@ -238,7 +238,7 @@ fn top_bar(
 
 fn banner(state: &CallState) -> View {
     if !state.local.is_screen_sharing {
-        return Spacer();
+        return UiBox(Modifier::new());
     }
     Row(Modifier::new()
         .fill_max_width()
@@ -277,10 +277,10 @@ fn stage(handle: &CallHandle, state: &CallState) -> View {
             UiBox(
                 Modifier::new()
                     .fill_max_width()
-                    .height(Dp(320.0))
+                    .weight(2.0)
                     .clip_rounded(size::TILE_RADIUS),
             )
-            .child(video_tile(handle, &hero, state, false).modifier(Modifier::new().fill_max_size())),
+            .child(video_tile(handle, &hero, state, false, Some((Dp(800.0), Dp(450.0))))),
             caption(&hero),
             grid(handle, &rest, state),
         ])
@@ -293,7 +293,7 @@ fn grid(handle: &CallHandle, tiles: &[Tile], state: &CallState) -> View {
     let columns = (tiles.len() as f64).sqrt().ceil().max(1.0) as usize;
     Grid(
         columns,
-        Modifier::new().fill_max_width(),
+        Modifier::new().fill_max_width().weight(3.0),
         {
             let mut cells: Vec<View> = Vec::with_capacity(tiles.len());
             for tile in tiles {
@@ -307,16 +307,27 @@ fn grid(handle: &CallHandle, tiles: &[Tile], state: &CallState) -> View {
 }
 
 fn tile_cell(handle: &CallHandle, tile: &Tile, state: &CallState) -> View {
-    Column(Modifier::new().fill_max_width().height(Dp(150.0)).gap(Dp(2.0))).child((
-        video_tile(handle, tile, state, false)
-            .modifier(Modifier::new().fill_max_width().weight(1.0)),
+    Column(
+        Modifier::new().fill_max_size().gap(Dp(2.0)),
+    )
+    .child((
+        ZStack(Modifier::new().fill_max_size().weight(1.0)).child((
+            UiBox(Modifier::new().fill_max_width().height(Dp(150.0))),
+            video_tile(handle, tile, state, false, Some((Dp(200.0), Dp(150.0)))),
+        )),
         caption(tile),
     ))
 }
 
 /// The leaf that draws pixels. Repose's documented seam: a
 /// `repose_render_wgpu::Callback` payload inside an `Embedded` view.
-fn video_tile(handle: &CallHandle, tile: &Tile, state: &CallState, low_bandwidth: bool) -> View {
+fn video_tile(
+    handle: &CallHandle,
+    tile: &Tile,
+    state: &CallState,
+    low_bandwidth: bool,
+    tile_size: Option<(Dp, Dp)>,
+) -> View {
     let slot = tile_slot(handle.clone(), tile.id.clone());
     let speaking = state
         .active_speakers
@@ -330,8 +341,20 @@ fn video_tile(handle: &CallHandle, tile: &Tile, state: &CallState, low_bandwidth
         placeholder_colour(&tile.id.member_id)
     };
 
-    Embedded(
-        Modifier::new().fill_max_size().background(accent).border(
+    let modifier = match tile_size {
+        Some((w, h)) => Modifier::new()
+            .required_size(w, h)
+            .background(accent)
+            .border(
+                if speaking {
+                    size::SPEAKING_RING
+                } else {
+                    Dp(0.0)
+                },
+                colour::speaking_end(),
+                size::TILE_RADIUS,
+            ),
+        None => Modifier::new().fill_max_size().background(accent).border(
             if speaking {
                 size::SPEAKING_RING
             } else {
@@ -340,6 +363,9 @@ fn video_tile(handle: &CallHandle, tile: &Tile, state: &CallState, low_bandwidth
             colour::speaking_end(),
             size::TILE_RADIUS,
         ),
+    };
+    Embedded(
+        modifier,
         payload(
             (*slot).clone(),
             &tile.id.member_id,
@@ -398,7 +424,7 @@ fn short_user(user_id: &str) -> String {
 
 fn diagnostics(state: &CallState) -> View {
     if state.diagnostics.is_empty() {
-        return Spacer();
+        return UiBox(Modifier::new());
     }
     Column(Modifier::new().gap(Dp(2.0))).child(
         state
