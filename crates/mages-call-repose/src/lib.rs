@@ -17,7 +17,7 @@ pub mod video_tile;
 
 pub use screen::call_screen;
 pub use video_tile::{
-    fit_rect as fit_video, payload, placeholder_colour, render_hint, Report, VideoTileCallback,
+    Report, VideoTileCallback, fit_rect as fit_video, payload, placeholder_colour, render_hint,
 };
 
 /// Fit a video rect inside a tile rect. See [`video_tile::fit_rect`].
