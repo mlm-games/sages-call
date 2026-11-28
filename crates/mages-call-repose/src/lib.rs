@@ -10,7 +10,9 @@
 //! Android runner is not proof that this surface embeds inside Mages' Compose
 //! `Activity`. Both need proving separately.
 
+pub mod devices;
 pub mod icons;
+pub mod qr;
 pub mod screen;
 pub mod tokens;
 pub mod video_tile;

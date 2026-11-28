@@ -21,8 +21,11 @@ use mages_call::{
 use repose_core::prelude::*;
 use repose_core::{Color, Modifier, View};
 use repose_material::material3::{Button, ButtonConfig, IconButton, IconButtonConfig};
+use repose_ui::anim_ext::{AnimatedVisibility, AnimatedVisibilityConfig, EnterTransition};
 use repose_material::{Icon, Symbol};
 use repose_ui::Box as UiBox;
+use crate::devices;
+use crate::qr;
 use repose_ui::*;
 
 use crate::icons;
@@ -38,12 +41,27 @@ enum Sheet {
     Reactions,
     Devices,
     Developer,
+    Invite,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BackgroundEffect {
+    #[default]
+    None,
+    Blur,
+    Image,
 }
 
 #[derive(Clone, Debug, Default)]
 struct CallUi {
     sheet: Sheet,
     hand_raised: bool,
+    minimized: bool,
+    pip: bool,
+    background: BackgroundEffect,
+    reaction: Option<String>,
+    invite_url: String,
+    settings_tab: usize,
 }
 
 /// The call screen. Recomposes whenever the call's state changes.
@@ -60,6 +78,9 @@ pub fn call_screen(handle: CallHandle) -> View {
 
     let state = shared.lock().expect("call state").clone();
     let ui = (*remember_with_key("call:ui", || signal(CallUi::default()))).clone();
+    if ui.get().minimized {
+        return minimized_bar(&state, ui);
+    }
     match state.connection {
         ConnectionState::Idle | ConnectionState::OpeningSlot => lobby(handle, &state, ui),
         ConnectionState::Failed | ConnectionState::Ended => failure(&state),
@@ -172,6 +193,12 @@ fn in_call(handle: CallHandle, state: &CallState, ui: Signal<CallUi>) -> View {
     if state.connection == ConnectionState::Reconnecting {
         layers.push(toast(text::RECONNECTING));
     }
+    if let Some(reaction) = ui.get().reaction.clone() {
+        layers.push(reaction_bubble(&reaction));
+    }
+    if ui.get().pip {
+        layers.push(pip_tile(&handle, state));
+    }
     if let Some(sheet) = Some(ui.get().sheet) {
         if sheet != Sheet::None {
             layers.push(sheet_layer(sheet, &handle, state, ui.clone()));
@@ -203,14 +230,9 @@ fn top_bar(
         .height(size::TOP_BAR_HEIGHT)
         .padding(Dp(4.0)))
     .child((
-        icon_button(icons::CLOSE, colour::text_primary(), {
-            let handle = handle.clone();
-            move || {
-                let handle = handle.clone();
-                spawn_detached(async move {
-                    let _ = handle.leave().await;
-                });
-            }
+        icon_button(icons::MINIMIZE, colour::text_primary(), {
+            let ui = ui.clone();
+            move || ui.set(CallUi { minimized: true, ..ui.get() })
         }),
         Center(Modifier::new().weight(1.0)).child(
             Column(Modifier::new().gap(Dp(2.0))).child((
@@ -227,12 +249,26 @@ fn top_bar(
                 },
             )),
         ),
-        icon_button(icons::SETTINGS, colour::text_primary(), move || {
-            ui.set(CallUi {
-                sheet: Sheet::Settings,
-                ..ui.get()
-            });
-        }),
+        Row(Modifier::new().gap(Dp(2.0))).child((
+            icon_button(icons::PERSON, colour::text_primary(), {
+                let ui = ui.clone();
+                move || ui.set(CallUi {
+                    sheet: Sheet::Invite,
+                    invite_url: "https://matrix.to/#/!room:example.org".to_owned(),
+                    ..ui.get()
+                })
+            }),
+            icon_button(icons::MINIMIZE, colour::text_primary(), {
+                let ui = ui.clone();
+                move || ui.set(CallUi { pip: !ui.get().pip, ..ui.get() })
+            }),
+            icon_button(icons::SETTINGS, colour::text_primary(), move || {
+                ui.set(CallUi {
+                    sheet: Sheet::Settings,
+                    ..ui.get()
+                });
+            }),
+        )),
     ))
 }
 
@@ -682,6 +718,7 @@ fn sheet_layer(sheet: Sheet, handle: &CallHandle, state: &CallState, ui: Signal<
         Sheet::Reactions => reactions_sheet(ui.clone()),
         Sheet::Devices => devices_sheet(state, ui.clone()),
         Sheet::Developer => developer_sheet(state, ui.clone()),
+        Sheet::Invite => invite_sheet(ui.clone()),
         Sheet::None => Spacer(),
     };
     let dialog = Column(
@@ -693,7 +730,7 @@ fn sheet_layer(sheet: Sheet, handle: &CallHandle, state: &CallState, ui: Signal<
             .clip_rounded(size::DIALOG_RADIUS),
     )
     .child(content);
-    let positioned = if matches!(sheet, Sheet::Settings | Sheet::Developer | Sheet::Devices) {
+    let positioned = if matches!(sheet, Sheet::Settings | Sheet::Developer | Sheet::Devices | Sheet::Invite) {
         Center(Modifier::new().fill_max_size()).child(dialog)
     } else {
         Column(Modifier::new().fill_max_width().align_items(AlignItems::END)).child(dialog)
@@ -706,6 +743,92 @@ fn sheet_layer(sheet: Sheet, handle: &CallHandle, state: &CallState, ui: Signal<
                 .on_click(dismiss),
         ),
         positioned,
+    ))
+}
+
+fn reaction_bubble(reaction: &str) -> View {
+    let label = reaction.to_owned();
+    AnimatedVisibility(
+        true,
+        Center(Modifier::new().fill_max_width()).child(
+            UiBox(Modifier::new().padding(Dp(8.0)).background(colour::scrim()).clip_rounded(Dp(24.0)))
+                .child(Text(label).size(Sp(32.0))),
+        ),
+        AnimatedVisibilityConfig {
+            key: format!("reaction:{reaction}"),
+            enter: EnterTransition::SlideIn {
+                offset_x: Dp(0.0),
+                offset_y: Dp(40.0),
+            },
+            ..Default::default()
+        },
+    )
+}
+
+fn pip_tile(handle: &CallHandle, state: &CallState) -> View {
+    let Some(tile) = state.tiles.first() else {
+        return UiBox(Modifier::new());
+    };
+    Column(
+        Modifier::new()
+            .absolute()
+            .offset_right(Dp(16.0))
+            .offset_top(Dp(70.0))
+            .width(Dp(220.0))
+            .height(Dp(124.0))
+            .clip_rounded(Dp(12.0)),
+    )
+    .child(video_tile(handle, tile, state, false, Some((Dp(220.0), Dp(124.0)))))
+}
+
+fn minimized_bar(state: &CallState, ui: Signal<CallUi>) -> View {
+    let name = state
+        .tiles
+        .first()
+        .map(|tile| short_user(&tile.user_id))
+        .unwrap_or_else(|| "Call".to_owned());
+    Row(
+        Modifier::new()
+            .fill_max_width()
+            .height(Dp(56.0))
+            .padding(Dp(12.0))
+            .background(colour::bar_background())
+            .on_click({
+                let ui = ui.clone();
+                move || ui.set(CallUi { minimized: false, ..ui.get() })
+            }),
+    )
+    .child((
+        round_button(if state.local.microphone_enabled { icons::MIC } else { icons::MIC_OFF },
+            state.local.microphone_enabled, false, {
+                let ui = ui.clone();
+                move || ui.set(CallUi { minimized: false, ..ui.get() })
+            }),
+        Center(Modifier::new().weight(1.0)).child(
+            Column(Modifier::new().gap(Dp(2.0))).child((
+                Text(name).size(Sp(14.0)).color(colour::text_primary()),
+                Text(format!("{} participants", state.tiles.len()))
+                    .size(Sp(11.0))
+                    .color(colour::text_secondary()),
+            )),
+        ),
+        round_button(icons::HANG_UP, true, true, {
+            let ui = ui.clone();
+            move || ui.set(CallUi { minimized: false, ..ui.get() })
+        }),
+    ))
+}
+
+fn invite_sheet(ui: Signal<CallUi>) -> View {
+    let url = ui.get().invite_url;
+    Column(Modifier::new().gap(Dp(12.0))).child((
+        sheet_title("Invite to this call", ui.clone()),
+        Center(Modifier::new().fill_max_width()).child(qr::invite_qr(&url, Dp(4.0))),
+        Text(url).size(Sp(12.0)).color(colour::text_secondary()),
+        sheet_row("Copy link", {
+            let ui = ui.clone();
+            move || tracing::info!("invite link copied")
+        }),
     ))
 }
 
@@ -741,23 +864,23 @@ fn sheet_row(label: &str, click: impl Fn() + 'static) -> View {
 fn settings_sheet(handle: &CallHandle, state: &CallState, ui: Signal<CallUi>) -> View {
     let _ = handle;
     let tabs = ["Audio", "Video", "Preferences", "Developer"];
+    let selected = ui.get().settings_tab;
     let tab_row = Row(Modifier::new().fill_max_width().gap(Dp(4.0)))
         .with_children(tabs.iter().enumerate().map(|(index, tab)| {
-            let selected = index == 0;
+            let active = index == selected;
             Button(
                 Modifier::new().weight(1.0),
                 {
                     let ui = ui.clone();
-                    let tab = (*tab).to_owned();
-                    move || tracing::info!("settings tab {tab}")
+                    move || ui.set(CallUi { settings_tab: index, ..ui.get() })
                 },
                 ButtonConfig {
-                    container_color: Some(if selected {
+                    container_color: Some(if active {
                         colour::accent()
                     } else {
                         colour::subtle_secondary()
                     }),
-                    content_color: Some(if selected {
+                    content_color: Some(if active {
                         colour::control_active_content()
                     } else {
                         colour::text_secondary()
@@ -769,24 +892,89 @@ fn settings_sheet(handle: &CallHandle, state: &CallState, ui: Signal<CallUi>) ->
             )
         }).collect());
 
-    let content = Column(Modifier::new().fill_max_width().gap(Dp(12.0)))
-        .child(Text("Microphone").size(Sp(14.0)).color(colour::text_primary()))
-        .child(
-            Row(Modifier::new().fill_max_width().gap(Dp(8.0))).child((
-                Text("Default").size(Sp(12.0)).color(colour::text_primary()),
-                Text(if state.local.microphone_enabled { "●" } else { "○" })
-                    .size(Sp(12.0))
-                    .color(colour::accent()),
-            )),
-        )
-        .child(Text("Sound effect volume").size(Sp(12.0)).color(colour::text_secondary()))
-        .child(Text("Camera").size(Sp(14.0)).color(colour::text_primary()))
-        .child(Text("Blur the background").size(Sp(12.0)).color(colour::text_secondary()));
+    let content = match selected {
+        0 => Column(Modifier::new().fill_max_width().gap(Dp(8.0)))
+            .child(Text("Microphone").size(Sp(14.0)).color(colour::text_primary()))
+            .with_children(
+                devices::microphones()
+                    .into_iter()
+                    .take(4)
+                    .map(|device| device_row(&device.name))
+                    .collect(),
+            )
+            .child(Text("Speaker").size(Sp(14.0)).color(colour::text_primary()))
+            .with_children(
+                devices::speakers()
+                    .into_iter()
+                    .take(3)
+                    .map(|device| device_row(&device.name))
+                    .collect(),
+            )
+            .child(Text("Sound effect volume").size(Sp(12.0)).color(colour::text_secondary())),
+        1 => {
+            let effects = [
+                ("None", BackgroundEffect::None),
+                ("Blur", BackgroundEffect::Blur),
+                ("Image", BackgroundEffect::Image),
+            ];
+            let mut rows: Vec<View> = devices::cameras()
+                .into_iter()
+                .take(4)
+                .map(|device| device_row(&device.name))
+                .collect();
+            rows.push(
+                Row(Modifier::new().fill_max_width().gap(Dp(8.0))).with_children(
+                    effects
+                        .iter()
+                        .map(|(label, effect)| {
+                            let (label, effect) = (*label, *effect);
+                            let active = ui.get().background == effect;
+                            let ui = ui.clone();
+                            Button(
+                                Modifier::new().weight(1.0),
+                                move || ui.set(CallUi { background: effect, ..ui.get() }),
+                                ButtonConfig {
+                                    container_color: Some(if active {
+                                        colour::accent()
+                                    } else {
+                                        colour::subtle_secondary()
+                                    }),
+                                    content_color: Some(if active {
+                                        colour::control_active_content()
+                                    } else {
+                                        colour::text_secondary()
+                                    }),
+                                    state_elevation: None,
+                                    ..Default::default()
+                                },
+                                || Text(label).size(Sp(12.0)),
+                            )
+                        })
+                        .collect(),
+                ),
+            );
+            Column(Modifier::new().fill_max_width().gap(Dp(8.0)))
+                .child(Text("Camera").size(Sp(14.0)).color(colour::text_primary()))
+                .with_children(rows)
+        }
+        2 => Column(Modifier::new().fill_max_width().gap(Dp(8.0)))
+            .child(Text("Show reactions").size(Sp(14.0)).color(colour::text_primary()))
+            .child(Text("Play reaction sounds").size(Sp(14.0)).color(colour::text_primary())),
+        _ => Column(Modifier::new().fill_max_width().gap(Dp(8.0)))
+            .child(Text(format!("Connection: {:?}", state.connection)).size(Sp(12.0)).color(colour::text_secondary()))
+            .child(Text(format!("Diagnostics: {}", state.diagnostics.len())).size(Sp(12.0)).color(colour::text_secondary())),
+    };
 
     Column(Modifier::new().gap(Dp(12.0)))
         .child(sheet_title(text::SETTINGS, ui))
         .child(tab_row)
         .child(content)
+}
+
+fn device_row(name: &str) -> View {
+    Row(Modifier::new().fill_max_width().gap(Dp(8.0)).padding(Dp(4.0))).child((
+        Text(name.to_owned()).size(Sp(12.0)).color(colour::text_primary()),
+    ))
 }
 
 fn more_sheet(handle: &CallHandle, state: &CallState, ui: Signal<CallUi>) -> View {
@@ -866,25 +1054,19 @@ fn reactions_sheet(ui: Signal<CallUi>) -> View {
 }
 
 fn devices_sheet(state: &CallState, ui: Signal<CallUi>) -> View {
-    Column(Modifier::new().gap(Dp(12.0))).child((
-        sheet_title("Audio output", ui),
-        Text("Loudspeaker")
-            .size(Sp(14.0))
-            .color(colour::text_primary()),
-        Text("Earpiece")
-            .size(Sp(14.0))
-            .color(colour::text_secondary()),
-        Text(format!(
-            "Camera: {}",
-            if state.local.camera_enabled {
-                "on"
-            } else {
-                "off"
-            }
-        ))
+    let mut rows: Vec<View> = Vec::new();
+    for device in devices::speakers() {
+        rows.push(device_row(&device.name));
+    }
+    for device in devices::microphones() {
+        rows.push(device_row(&device.name));
+    }
+    rows.push(Text(format!("Camera: {}", if state.local.camera_enabled { "on" } else { "off" }))
         .size(Sp(12.0))
-        .color(colour::text_secondary()),
-    ))
+        .color(colour::text_secondary()));
+    Column(Modifier::new().gap(Dp(12.0)))
+        .child(sheet_title("Audio output", ui))
+        .with_children(rows)
 }
 
 fn developer_sheet(state: &CallState, ui: Signal<CallUi>) -> View {

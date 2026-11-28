@@ -24,3 +24,5 @@ repose-material = { path = "../../../repose/crates/repose-material", version = "
 
 wgpu = "30"
 bytemuck = { version = "1", features = ["derive"] }
+qrcode = "0.14"
+cpal = "0.18"
