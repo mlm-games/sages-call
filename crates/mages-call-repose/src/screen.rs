@@ -272,24 +272,18 @@ fn stage(handle: &CallHandle, state: &CallState) -> View {
     }
     let hero = state.tiles[0].clone();
     let rest = state.tiles[1..].to_vec();
-    Column(
-        Modifier::new()
-            .weight(1.0)
-            .gap(size::TILE_SPACING)
-            .padding(Dp(8.0)),
-    )
-    .child((
-        Column(Modifier::new().weight(2.0).gap(Dp(4.0))).child((
-            video_tile(handle, &hero, state, false).modifier(
+    Column(Modifier::new().fill_max_size().gap(size::TILE_SPACING).padding(Dp(8.0)))
+        .with_children(vec![
+            UiBox(
                 Modifier::new()
-                    .fill_max_size()
+                    .fill_max_width()
+                    .height(Dp(320.0))
                     .clip_rounded(size::TILE_RADIUS),
-            ),
+            )
+            .child(video_tile(handle, &hero, state, false).modifier(Modifier::new().fill_max_size())),
             caption(&hero),
-        )),
-        grid(handle, &rest, state),
-    ))
-}
+            grid(handle, &rest, state),
+        ])
 
 fn grid(handle: &CallHandle, tiles: &[Tile], state: &CallState) -> View {
     if tiles.is_empty() {
@@ -298,7 +292,7 @@ fn grid(handle: &CallHandle, tiles: &[Tile], state: &CallState) -> View {
     let columns = (tiles.len() as f64).sqrt().ceil().max(1.0) as usize;
     Grid(
         columns,
-        Modifier::new().weight(3.0).fill_max_size(),
+        Modifier::new().fill_max_width(),
         {
             let mut cells: Vec<View> = Vec::with_capacity(tiles.len());
             for tile in tiles {
