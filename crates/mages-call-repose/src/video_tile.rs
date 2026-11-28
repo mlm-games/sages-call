@@ -131,42 +131,53 @@ impl WgpuCallback for VideoTileCallback {
     ) -> Vec<wgpu::CommandBuffer> {
         let mut shared = self.shared.lock().expect("tile");
         if shared.layout.is_none() {
-            shared.layout = Some(device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("mages-call.tile.layout"),
-                entries: &[
-                    binding(0, wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    }),
-                    binding(1, wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    }),
-                    binding(2, wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    }),
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 3,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 4,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
+            shared.layout = Some(device.create_bind_group_layout(
+                &wgpu::BindGroupLayoutDescriptor {
+                    label: Some("mages-call.tile.layout"),
+                    entries: &[
+                        binding(
+                            0,
+                            wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                        ),
+                        binding(
+                            1,
+                            wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                        ),
+                        binding(
+                            2,
+                            wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                        ),
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
                         },
-                        count: None,
-                    },
-                ],
-            }));
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 4,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                },
+            ));
         }
         if shared.sampler.is_none() {
             shared.sampler = Some(device.create_sampler(&wgpu::SamplerDescriptor {
@@ -185,63 +196,67 @@ impl WgpuCallback for VideoTileCallback {
                 label: Some("mages-call.tile.shader"),
                 source: wgpu::ShaderSource::Wgsl(SHADER.into()),
             });
-            shared.pipeline = Some(device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("mages-call.tile.pipeline"),
-                layout: Some(&device.create_pipeline_layout(
-                    &wgpu::PipelineLayoutDescriptor {
-                        label: Some("mages-call.tile.pipeline-layout"),
-                        bind_group_layouts: &[Some(shared.layout.as_ref().expect("created above"))],
-                        immediate_size: 0,
+            shared.pipeline = Some(device.create_render_pipeline(
+                &wgpu::RenderPipelineDescriptor {
+                    label: Some("mages-call.tile.pipeline"),
+                    layout: Some(
+                        &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                            label: Some("mages-call.tile.pipeline-layout"),
+                            bind_group_layouts: &[Some(
+                                shared.layout.as_ref().expect("created above"),
+                            )],
+                            immediate_size: 0,
+                        }),
+                    ),
+                    vertex: wgpu::VertexState {
+                        module: &module,
+                        entry_point: Some("vs_main"),
+                        compilation_options: Default::default(),
+                        buffers: &[],
                     },
-                )),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some("fs_main"),
-                    compilation_options: Default::default(),
-                    // The target format and sample count come from the screen, not
-                    // from us: Repose may render into an MSAA target.
-                    targets: &[Some(screen.target_format.into())],
-                }),
-                primitive: wgpu::PrimitiveState::default(),
-                // Repose's callback pass uses Depth24PlusStencil8. The pipeline
-                // must declare a compatible attachment even though the video
-                // quad neither writes depth nor tests stencil.
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth24PlusStencil8,
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(wgpu::CompareFunction::Always),
-                    stencil: wgpu::StencilState {
-                        front: wgpu::StencilFaceState {
-                            compare: wgpu::CompareFunction::Always,
-                            fail_op: wgpu::StencilOperation::Keep,
-                            depth_fail_op: wgpu::StencilOperation::Keep,
-                            pass_op: wgpu::StencilOperation::Keep,
+                    fragment: Some(wgpu::FragmentState {
+                        module: &module,
+                        entry_point: Some("fs_main"),
+                        compilation_options: Default::default(),
+                        // The target format and sample count come from the screen, not
+                        // from us: Repose may render into an MSAA target.
+                        targets: &[Some(screen.target_format.into())],
+                    }),
+                    primitive: wgpu::PrimitiveState::default(),
+                    // Repose's callback pass uses Depth24PlusStencil8. The pipeline
+                    // must declare a compatible attachment even though the video
+                    // quad neither writes depth nor tests stencil.
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: wgpu::TextureFormat::Depth24PlusStencil8,
+                        depth_write_enabled: Some(false),
+                        depth_compare: Some(wgpu::CompareFunction::Always),
+                        stencil: wgpu::StencilState {
+                            front: wgpu::StencilFaceState {
+                                compare: wgpu::CompareFunction::Always,
+                                fail_op: wgpu::StencilOperation::Keep,
+                                depth_fail_op: wgpu::StencilOperation::Keep,
+                                pass_op: wgpu::StencilOperation::Keep,
+                            },
+                            back: wgpu::StencilFaceState {
+                                compare: wgpu::CompareFunction::Always,
+                                fail_op: wgpu::StencilOperation::Keep,
+                                depth_fail_op: wgpu::StencilOperation::Keep,
+                                pass_op: wgpu::StencilOperation::Keep,
+                            },
+                            read_mask: 0,
+                            write_mask: 0,
                         },
-                        back: wgpu::StencilFaceState {
-                            compare: wgpu::CompareFunction::Always,
-                            fail_op: wgpu::StencilOperation::Keep,
-                            depth_fail_op: wgpu::StencilOperation::Keep,
-                            pass_op: wgpu::StencilOperation::Keep,
-                        },
-                        read_mask: 0,
-                        write_mask: 0,
+                        bias: wgpu::DepthBiasState::default(),
+                    }),
+                    multisample: wgpu::MultisampleState {
+                        count: screen.sample_count,
+                        mask: !0,
+                        alpha_to_coverage_enabled: false,
                     },
-                    bias: wgpu::DepthBiasState::default(),
-                }),
-                multisample: wgpu::MultisampleState {
-                    count: screen.sample_count,
-                    mask: !0,
-                    alpha_to_coverage_enabled: false,
+                    multiview_mask: None,
+                    cache: None,
                 },
-                multiview_mask: None,
-                cache: None,
-            }));
+            ));
         }
 
         // Upload only on a new generation, and only when the resolution changed.
@@ -286,7 +301,11 @@ impl WgpuCallback for VideoTileCallback {
         // The transpose flag and the "has a frame" flag both change only with a
         // new generation, which is why this write is inside the same guard: an
         // unchanged tile touches no GPU memory at all.
-        let transpose = if frame.rotation.is_transposed() { 1.0f32 } else { 0.0 };
+        let transpose = if frame.rotation.is_transposed() {
+            1.0f32
+        } else {
+            0.0
+        };
         queue.write_buffer(
             &planes.uniform,
             0,
@@ -473,6 +492,24 @@ pub fn payload(
     report: Report,
 ) -> repose_core::PaintCallbackPayload {
     Callback::new(VideoTileCallback::new(slot, member_id, Some(report)))
+}
+
+/// A standalone video view for a local capture slot, with no render-hint report.
+pub fn preview_tile(
+    slot: FrameSlot,
+    label: &str,
+    width: repose_core::Dp,
+    height: repose_core::Dp,
+) -> repose_core::View {
+    use repose_core::Modifier;
+    use repose_ui::Embedded;
+    Embedded(
+        Modifier::new()
+            .required_size(width, height)
+            .background(Color::from_rgb(0x1D, 0x1F, 0x24))
+            .clip_rounded(repose_core::Dp(12.0)),
+        Callback::new(VideoTileCallback::new(slot, label, None)),
+    )
 }
 
 /// Where a member's video is going, as the media engine wants it: physical pixels,

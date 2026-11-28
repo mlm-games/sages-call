@@ -17,9 +17,10 @@ pub mod screen;
 pub mod tokens;
 pub mod video_tile;
 
-pub use screen::{call_screen, call_screen_avatar_only};
+pub use screen::{call_screen, call_screen_avatar_only, call_screen_with_local_preview};
 pub use video_tile::{
-    Report, VideoTileCallback, fit_rect as fit_video, payload, placeholder_colour, render_hint,
+    Report, VideoTileCallback, fit_rect as fit_video, payload, placeholder_colour, preview_tile,
+    render_hint,
 };
 
 /// Fit a video rect inside a tile rect. See [`video_tile::fit_rect`].
