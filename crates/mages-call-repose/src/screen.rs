@@ -297,27 +297,32 @@ fn stage(handle: &CallHandle, state: &CallState) -> View {
     if state.tiles.is_empty() {
         return Center(Modifier::new().weight(1.0)).child(
             Column(Modifier::new().gap(Dp(12.0))).child((
-                Icon(icons::PERSON)
-                    .size(Sp(48.0))
-                    .color(colour::text_secondary()),
-                Text(text::WAITING)
-                    .size(Sp(14.0))
-                    .color(colour::text_secondary()),
+                Icon(icons::PERSON).size(Sp(48.0)).color(colour::text_secondary()),
+                Text(text::WAITING).size(Sp(14.0)).color(colour::text_secondary()),
             )),
         );
     }
     let hero = state.tiles[0].clone();
     let rest = state.tiles[1..].to_vec();
+    let hero_name = display_name(&hero);
     Column(Modifier::new().fill_max_size().gap(size::TILE_SPACING).padding(Dp(8.0)))
         .with_children(vec![
-            UiBox(
+            Column(
                 Modifier::new()
                     .fill_max_width()
-                    .weight(2.0)
+                    .required_size(Dp(800.0), Dp(450.0))
                     .clip_rounded(size::TILE_RADIUS),
             )
-            .child(video_tile(handle, &hero, state, false, Some((Dp(800.0), Dp(450.0))))),
-            caption(&hero),
+            .child(
+                ZStack(Modifier::new().fill_max_size()).child((
+                    UiBox(Modifier::new().fill_max_size().background(colour::subtle_primary())),
+                    Center(Modifier::new().fill_max_size())
+                        .child(avatar_badge(&hero_name, size::AVATAR_SPOTLIGHT)),
+                    video_tile(handle, &hero, state, false, Some((Dp(800.0), Dp(450.0)))),
+                    Column(Modifier::new().fill_max_size().justify_content(JustifyContent::FLEX_END))
+                        .child(caption(&hero)),
+                )),
+            ),
             grid(handle, &rest, state),
         ])
 }
@@ -343,16 +348,27 @@ fn grid(handle: &CallHandle, tiles: &[Tile], state: &CallState) -> View {
 }
 
 fn tile_cell(handle: &CallHandle, tile: &Tile, state: &CallState) -> View {
+    let name = display_name(tile);
     Column(
-        Modifier::new().fill_max_size().gap(Dp(2.0)),
+        Modifier::new()
+            .fill_max_width()
+            .required_size(Dp(200.0), Dp(150.0))
+            .clip_rounded(size::TILE_RADIUS),
     )
-    .child((
-        ZStack(Modifier::new().fill_max_size().weight(1.0)).child((
-            UiBox(Modifier::new().fill_max_width().height(Dp(150.0))),
+    .child(
+        ZStack(Modifier::new().fill_max_size()).child((
+            UiBox(
+                Modifier::new()
+                    .fill_max_size()
+                    .background(colour::subtle_primary())
+                    .clip_rounded(size::TILE_RADIUS),
+            ),
+            Center(Modifier::new().fill_max_size()).child(avatar_badge(&name, size::AVATAR_TILE)),
             video_tile(handle, tile, state, false, Some((Dp(200.0), Dp(150.0)))),
+            Column(Modifier::new().fill_max_size().justify_content(JustifyContent::FLEX_END))
+                .child(caption(tile)),
         )),
-        caption(tile),
-    ))
+    )
 }
 
 /// The leaf that draws pixels. Repose's documented seam: a
@@ -552,25 +568,6 @@ fn controls(handle: &CallHandle, state: &CallState, ui: Signal<CallUi>) -> View 
             })
         }
     }));
-    actions.push(round_button(
-        icons::SCREEN_SHARE,
-        local.screen_share_enabled,
-        false,
-        {
-            let handle = handle.clone();
-            let sharing = local.screen_share_enabled;
-            move || {
-                let enabled = !sharing;
-                let handle = handle.clone();
-                spawn_detached(async move {
-                    if let Err(error) = handle.set_screen_share_enabled(enabled).await {
-                        tracing::warn!("{}", text::SHARE_FAILED);
-                        tracing::warn!("screen share failed: {error}");
-                    }
-                });
-            }
-        },
-    ));
     actions.push(round_button(icons::HANG_UP, true, true, {
         let handle = handle.clone();
         move || {
