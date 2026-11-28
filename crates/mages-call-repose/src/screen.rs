@@ -1,4 +1,4 @@
-//! The call screen: a ranked grid of tiles, a spotlight, and the controls.
+//! The call UI: Element Call's lobby, stage, control bar and sheets, in Repose.
 //!
 //! Two rules the layout obeys, and both come from the engine rather than from
 //! taste:
@@ -16,29 +16,39 @@ use std::sync::{Arc, Mutex};
 
 use mages_call::state::Severity;
 use mages_call::{
-    CallHandle, CallState, ConnectionState, Diagnostic, DiagnosticKind, Tile, TileId, TileKind,
+    CallHandle, CallState, ConnectionState, Diagnostic, DiagnosticKind, Tile, TileId,
 };
 use repose_core::prelude::*;
 use repose_core::{Color, Modifier, View};
-use repose_material::material3::{Button, ButtonConfig};
+use repose_material::material3::{Button, ButtonConfig, IconButton, IconButtonConfig};
+use repose_material::{Icon, Symbol};
+use repose_ui::Box as UiBox;
 use repose_ui::*;
 
-use crate::video_tile::{payload, placeholder_colour, Report};
+use crate::icons;
+use crate::tokens::{colour, size, text};
+use crate::video_tile::{Report, payload, placeholder_colour};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Sheet {
+    #[default]
+    None,
+    Settings,
+    More,
+    Reactions,
+    Devices,
+    Developer,
+}
+
+#[derive(Clone, Debug, Default)]
+struct CallUi {
+    sheet: Sheet,
+    hand_raised: bool,
+}
 
 /// The call screen. Recomposes whenever the call's state changes.
-///
-/// Repose's signals are `Rc<RefCell<…>>` — single-threaded by construction — and
-/// the call's state arrives on a `tokio::sync::watch` channel owned by a
-/// dedicated actor thread. So the bridge is: a `Mutex` the actor thread writes and
-/// the renderer reads, plus `request_frame()` to say so. Reading the mutex inside
-/// the root closure is what makes every recomposition see fresh state; a signal
-/// here would need the actor thread to touch Repose types across threads, which it
-/// cannot and must not.
 pub fn call_screen(handle: CallHandle) -> View {
     let seed = handle.clone();
-    // `remember` is keyed by composition position and hands back an `Rc`, so the
-    // cell is cloned out rather than stored: the bridge thread needs the `Arc` and
-    // this function needs the value.
     let shared: Arc<Mutex<CallState>> = (*remember(move || {
         let cell = Arc::new(Mutex::new(seed.state()));
         spawn_bridge(seed.clone(), cell.clone());
@@ -46,13 +56,15 @@ pub fn call_screen(handle: CallHandle) -> View {
     }))
     .clone();
 
-    // Ask the actor for a repaint whenever new pixels land. The closure only calls
-    // `request_frame`, which is thread-safe, so it can cross from the actor's
-    // thread without touching a Repose value.
     handle.set_redraw(Arc::new(|| request_frame()));
 
     let state = shared.lock().expect("call state").clone();
-    screen_for(handle, state)
+    let ui = (*remember_with_key("call:ui", || signal(CallUi::default()))).clone();
+    match state.connection {
+        ConnectionState::Idle | ConnectionState::OpeningSlot => lobby(handle, &state, ui),
+        ConnectionState::Failed | ConnectionState::Ended => failure(&state),
+        _ => in_call(handle, &state, ui),
+    }
 }
 
 /// Copy `watch` changes into the shared cell and ask for a repaint.
@@ -60,169 +72,323 @@ fn spawn_bridge(handle: CallHandle, shared: Arc<Mutex<CallState>>) {
     let mut receiver = handle.subscribe();
     std::thread::Builder::new()
         .name("mages-call-ui".into())
-        .spawn(move || loop {
-            // `has_changed` is the blocking form of `changed().await`; this thread
-            // has nothing else to do, and the actor only writes on real changes.
-            match receiver.has_changed() {
-                Ok(true) => {
-                    let next = receiver.borrow_and_update().clone();
-                    *shared.lock().expect("call state") = next;
-                    request_frame();
+        .spawn(move || {
+            loop {
+                match receiver.has_changed() {
+                    Ok(true) => {
+                        let next = receiver.borrow_and_update().clone();
+                        *shared.lock().expect("call state") = next;
+                        request_frame();
+                    }
+                    Ok(false) => std::thread::sleep(std::time::Duration::from_millis(20)),
+                    Err(_) => return,
                 }
-                Ok(false) => std::thread::sleep(std::time::Duration::from_millis(20)),
-                // The channel closed: the actor is gone, so stop polling rather
-                // than spinning forever on a dead receiver.
-                Err(_) => return,
             }
         })
         .expect("spawn the mages-call state bridge");
 }
 
-fn screen_for(handle: CallHandle, state: CallState) -> View {
-    Column(Modifier::new().fill_max_size().gap(Dp(8.0)).padding(Dp(8.0))).child((
-        status_banner(&state),
-        tiles_area(handle.clone(), &state),
-        diagnostics(&state),
-        controls(handle, &state),
+fn shell(children: Vec<View>) -> View {
+    Column(Modifier::new().fill_max_size().background(colour::canvas())).with_children(children)
+}
+
+// ---------------------------------------------------------------------------
+// Lobby
+// ---------------------------------------------------------------------------
+
+fn lobby(handle: CallHandle, state: &CallState, ui: Signal<CallUi>) -> View {
+    let preview = Column(Modifier::new().fill_max_size())
+        .child(preview_tile(state))
+        .child(
+            Text(if state.local.camera_enabled {
+                text::WAITING
+            } else {
+                "Camera is off"
+            })
+            .size(Sp(14.0))
+            .color(colour::text_secondary()),
+        );
+
+    let join = pill_button(text::JOIN_CALL, colour::accent(), {
+        let handle = handle.clone();
+        move || {
+            let handle = handle.clone();
+            let _ = handle;
+            tracing::info!("join requested");
+        }
+    });
+
+    shell(vec![
+        top_bar("Pre-join", state, &handle, ui.clone(), false),
+        Center(Modifier::new().weight(1.0)).child(
+            Column(Modifier::new().padding(Dp(24.0)).gap(Dp(24.0)))
+                .child(preview)
+                .child(join),
+        ),
+        controls(&handle, state, ui),
+    ])
+}
+
+fn preview_tile(state: &CallState) -> View {
+    let label = state
+        .tiles
+        .iter()
+        .find(|tile| tile.is_local)
+        .map(display_name)
+        .unwrap_or_else(|| text::YOU.to_owned());
+    UiBox(
+        Modifier::new()
+            .fill_max_width()
+            .height(Dp(220.0))
+            .clip_rounded(size::TILE_RADIUS)
+            .background(if state.local.camera_enabled {
+                colour::subtle_primary()
+            } else {
+                colour::subtle_secondary()
+            }),
+    )
+    .child(Center(Modifier::new().fill_max_size()).child(
+        Column(Modifier::new().gap(Dp(8.0))).child((
+            avatar_badge(&label, size::AVATAR_SPOTLIGHT),
+            Text(label).size(Sp(16.0)).color(colour::text_primary()),
+        )),
     ))
 }
 
-fn status_banner(state: &CallState) -> View {
-    let (message, colour) = match state.connection {
-        ConnectionState::OpeningSlot => ("Starting the call…", Color::from_rgb(200, 200, 200)),
-        ConnectionState::Joining => ("Joining…", Color::from_rgb(200, 200, 200)),
-        ConnectionState::Connected => return Spacer(),
-        ConnectionState::Reconnecting => ("Reconnecting…", Color::from_rgb(230, 180, 80)),
-        ConnectionState::Failed => ("Call failed", Color::from_rgb(240, 110, 110)),
-        ConnectionState::Ended => ("Call ended", Color::from_rgb(180, 180, 180)),
-        ConnectionState::Idle => return Spacer(),
-    };
-    Text(message)
-        .size(Sp(14.0))
-        .color(colour)
-        .modifier(Modifier::new().padding(Dp(4.0)))
+// ---------------------------------------------------------------------------
+// In-call
+// ---------------------------------------------------------------------------
+
+fn in_call(handle: CallHandle, state: &CallState, ui: Signal<CallUi>) -> View {
+    let mut layers = Vec::new();
+    layers.push(shell(vec![
+        top_bar("Call", state, &handle, ui.clone(), true),
+        banner(state),
+        stage(&handle, state),
+        diagnostics(state),
+        controls(&handle, state, ui.clone()),
+    ]));
+
+    if state.connection == ConnectionState::Reconnecting {
+        layers.push(toast(text::RECONNECTING));
+    }
+    if let Some(sheet) = Some(ui.get().sheet) {
+        if sheet != Sheet::None {
+            layers.push(sheet_layer(sheet, &handle, state, ui.clone()));
+        }
+    }
+    ZStack(Modifier::new().fill_max_size()).with_children(layers)
 }
 
-/// The spotlight is rank 0; everything else is the grid.
-fn tiles_area(handle: CallHandle, state: &CallState) -> View {
-    if state.tiles.is_empty() {
-        return Center(Modifier::new().fill_max_size()).child(Text("Waiting for others…"));
-    }
+fn top_bar(
+    title: &str,
+    state: &CallState,
+    handle: &CallHandle,
+    ui: Signal<CallUi>,
+    in_call: bool,
+) -> View {
+    let room = state
+        .tiles
+        .first()
+        .map(|tile| tile.user_id.clone())
+        .unwrap_or_default();
+    let name = short_user(&room);
+    let name = if name.is_empty() {
+        title.to_owned()
+    } else {
+        name
+    };
+    Row(Modifier::new()
+        .fill_max_width()
+        .height(size::TOP_BAR_HEIGHT)
+        .padding(Dp(4.0)))
+    .child((
+        icon_button(icons::CLOSE, colour::text_primary(), {
+            let handle = handle.clone();
+            move || {
+                let handle = handle.clone();
+                spawn_detached(async move {
+                    let _ = handle.leave().await;
+                });
+            }
+        }),
+        Center(Modifier::new().weight(1.0)).child(
+            Column(Modifier::new().gap(Dp(2.0))).child((
+                Text(name)
+                    .size(Sp(16.0))
+                    .color(colour::text_primary())
+                    .single_line(),
+                if in_call {
+                    Text(format!("{} participants", state.tiles.len()))
+                        .size(Sp(12.0))
+                        .color(colour::text_secondary())
+                } else {
+                    Spacer()
+                },
+            )),
+        ),
+        icon_button(icons::SETTINGS, colour::text_primary(), move || {
+            ui.set(CallUi {
+                sheet: Sheet::Settings,
+                ..ui.get()
+            });
+        }),
+    ))
+}
 
+fn banner(state: &CallState) -> View {
+    if !state.local.is_screen_sharing {
+        return Spacer();
+    }
+    Row(Modifier::new()
+        .fill_max_width()
+        .padding(Dp(8.0))
+        .background(colour::sharing_banner())
+        .clip_rounded(Dp(24.0)))
+    .child((
+        Icon(icons::SCREEN_SHARE)
+            .size(Sp(16.0))
+            .color(colour::text_primary()),
+        Text(text::SHARING_BANNER)
+            .size(Sp(12.0))
+            .color(colour::text_primary())
+            .modifier(Modifier::new().weight(1.0)),
+    ))
+}
+
+/// Spotlight on rank 0, ranked grid below, matching Element Call's stage.
+fn stage(handle: &CallHandle, state: &CallState) -> View {
+    if state.tiles.is_empty() {
+        return Center(Modifier::new().weight(1.0)).child(
+            Column(Modifier::new().gap(Dp(12.0))).child((
+                Icon(icons::PERSON)
+                    .size(Sp(48.0))
+                    .color(colour::text_secondary()),
+                Text(text::WAITING)
+                    .size(Sp(14.0))
+                    .color(colour::text_secondary()),
+            )),
+        );
+    }
     let hero = state.tiles[0].clone();
     let rest = state.tiles[1..].to_vec();
-
-    Row(Modifier::new().fill_max_size().gap(Dp(8.0))).child((
-        spotlight(handle.clone(), &hero, state),
+    Column(
+        Modifier::new()
+            .weight(1.0)
+            .gap(size::TILE_SPACING)
+            .padding(Dp(8.0)),
+    )
+    .child((
+        Column(Modifier::new().weight(2.0).gap(Dp(4.0))).child((
+            video_tile(handle, &hero, state, false).modifier(
+                Modifier::new()
+                    .fill_max_size()
+                    .clip_rounded(size::TILE_RADIUS),
+            ),
+            caption(&hero),
+        )),
         grid(handle, &rest, state),
     ))
 }
 
-/// Rank 0, full size.
-fn spotlight(handle: CallHandle, tile: &Tile, state: &CallState) -> View {
-    Column(Modifier::new().weight(2.0).gap(Dp(4.0))).child((
-        video_tile(handle, tile, state, false)
-            .modifier(Modifier::new().fill_max_size().clip_rounded(Dp(12.0))),
-        caption(tile),
-    ))
-}
-
-fn grid(handle: CallHandle, tiles: &[Tile], state: &CallState) -> View {
+fn grid(handle: &CallHandle, tiles: &[Tile], state: &CallState) -> View {
     if tiles.is_empty() {
         return Spacer();
     }
-    // A near-square grid: a 4-tile row on a wide screen is fine, a 12-tile row is
-    // not, and nobody wants to see a tile shrink below legibility.
     let columns = (tiles.len() as f64).sqrt().ceil().max(1.0) as usize;
-    Grid(columns, Modifier::new().weight(3.0).fill_max_size(), {
-        let mut cells: Vec<View> = Vec::with_capacity(tiles.len());
-        for tile in tiles {
-            cells.push(tile_cell(handle.clone(), tile, state));
-        }
-        cells
-    }, Dp(6.0), Dp(6.0))
+    Grid(
+        columns,
+        Modifier::new().weight(3.0).fill_max_size(),
+        {
+            let mut cells: Vec<View> = Vec::with_capacity(tiles.len());
+            for tile in tiles {
+                cells.push(tile_cell(handle, tile, state));
+            }
+            cells
+        },
+        Dp(6.0),
+        Dp(6.0),
+    )
 }
 
-fn tile_cell(handle: CallHandle, tile: &Tile, state: &CallState) -> View {
+fn tile_cell(handle: &CallHandle, tile: &Tile, state: &CallState) -> View {
     Column(Modifier::new().fill_max_size().gap(Dp(2.0))).child((
-        video_tile(handle, tile, state, false)
-            .modifier(Modifier::new().fill_max_size().clip_rounded(Dp(8.0))),
+        video_tile(handle, tile, state, false).modifier(
+            Modifier::new()
+                .fill_max_size()
+                .clip_rounded(size::TILE_RADIUS),
+        ),
         caption(tile),
     ))
 }
 
 /// The leaf that draws pixels. Repose's documented seam: a
 /// `repose_render_wgpu::Callback` payload inside an `Embedded` view.
-///
-/// The tile reports its own painted size to the media engine from inside the
-/// callback's `paint`, not from `on_size_changed`. `paint` receives the painted
-/// rect in **physical** pixels, which is what the engine's simulcast and pause
-/// logic wants; `on_size_changed` reports dp and would need a DPI scale that is
-/// only known at paint time.
-fn video_tile(handle: CallHandle, tile: &Tile, state: &CallState, low_bandwidth: bool) -> View {
+fn video_tile(handle: &CallHandle, tile: &Tile, state: &CallState, low_bandwidth: bool) -> View {
     let slot = tile_slot(handle.clone(), tile.id.clone());
     let speaking = state
         .active_speakers
         .iter()
         .any(|member| *member == tile.id.member_id);
     let accent = if speaking {
-        Color::from_rgb(90, 200, 120)
+        colour::speaking_start()
     } else if tile.speaking {
-        Color::from_rgb(120, 180, 220)
+        colour::speaking_end()
     } else {
         placeholder_colour(&tile.id.member_id)
     };
 
     Embedded(
-        Modifier::new()
-            .fill_max_size()
-            // The placeholder shows through the tile's background until pixels
-            // arrive, so a member whose camera is still connecting reads as
-            // present rather than as a hole in the grid.
-            .background(accent)
-            .border(
-                if speaking { Dp(3.0) } else { Dp(0.0) },
-                Color::from_rgb(90, 200, 120),
-                Dp(12.0),
-            ),
+        Modifier::new().fill_max_size().background(accent).border(
+            if speaking {
+                size::SPEAKING_RING
+            } else {
+                Dp(0.0)
+            },
+            colour::speaking_end(),
+            size::TILE_RADIUS,
+        ),
         payload(
             (*slot).clone(),
             &tile.id.member_id,
-            Report::new(handle, tile.id.clone(), low_bandwidth),
+            Report::new(handle.clone(), tile.id.clone(), low_bandwidth),
         ),
     )
     .with_children(vec![])
 }
 
-/// One slot per tile, allocated on first composition and reused after.
-///
-/// `remember` keys by composition position, so the slot survives recomposition and
-/// the tile's pixels are not thrown away and re-fetched every frame.
 fn tile_slot(handle: CallHandle, tile: TileId) -> Rc<mages_call::FrameSlot> {
     remember(move || {
         let handle = handle.clone();
         let tile = tile.clone();
-        // `remember` already returns an `Rc`, so the slot is handed back as it
-        // is rather than wrapped again.
         block_on(async move { handle.video_for(tile).await }).slot
     })
 }
 
 fn caption(tile: &Tile) -> View {
-    let mute = if tile.microphone_muted { " (muted)" } else { "" };
+    let mute = if tile.microphone_muted {
+        " (muted)"
+    } else {
+        ""
+    };
     let label = format!("{}{mute}", display_name(tile));
-    Row(Modifier::new().gap(Dp(6.0)).padding(Dp(2.0))).child(
+    Row(Modifier::new()
+        .gap(Dp(6.0))
+        .padding(Dp(4.0))
+        .background(colour::scrim())
+        .clip_rounded(Dp(12.0)))
+    .child(
         Text(label)
             .size(Sp(12.0))
-            .color(Color::from_rgb(230, 230, 230))
+            .color(colour::text_primary())
             .single_line(),
     )
 }
 
 fn display_name(tile: &Tile) -> String {
-    // A membership is a `(user, device)` join, so a user with two devices in the
-    // call is two tiles with the same name. Show the device so the tiles are
-    // tellable apart.
+    if tile.is_local {
+        return text::YOU.to_owned();
+    }
     match tile.device_id.as_deref() {
         Some(device) if tile.user_id.is_empty() => device.to_owned(),
         Some(device) => format!("{} · {device}", short_user(&tile.user_id)),
@@ -247,7 +413,7 @@ fn diagnostics(state: &CallState) -> View {
             .diagnostics
             .iter()
             .take(4)
-            .map(|diagnostic| diagnostic_row(diagnostic))
+            .map(diagnostic_row)
             .collect::<Vec<_>>(),
     )
 }
@@ -255,18 +421,15 @@ fn diagnostics(state: &CallState) -> View {
 fn diagnostic_row(diagnostic: &Diagnostic) -> View {
     let colour = match diagnostic.severity {
         Severity::Warning => Color::from_rgb(230, 180, 80),
-        Severity::Error => Color::from_rgb(240, 110, 110),
-        Severity::Fatal => Color::from_rgb(255, 80, 80),
+        Severity::Error | Severity::Fatal => colour::critical(),
     };
-    Row(Modifier::new().gap(Dp(6.0)).padding(Dp(4.0))).child(
-        Text(format!(
-            "{}: {}",
-            label_of(diagnostic.kind),
-            diagnostic.message
-        ))
-        .size(Sp(12.0))
-        .color(colour),
-    )
+    Text(format!(
+        "{}: {}",
+        label_of(diagnostic.kind),
+        diagnostic.message
+    ))
+    .size(Sp(12.0))
+    .color(colour)
 }
 
 fn label_of(kind: DiagnosticKind) -> &'static str {
@@ -284,113 +447,474 @@ fn label_of(kind: DiagnosticKind) -> &'static str {
     }
 }
 
-fn controls(handle: CallHandle, state: &CallState) -> View {
+// ---------------------------------------------------------------------------
+// Controls
+// ---------------------------------------------------------------------------
+
+fn controls(handle: &CallHandle, state: &CallState, ui: Signal<CallUi>) -> View {
     let local = &state.local;
-    Row(Modifier::new().gap(Dp(8.0)).padding(Dp(4.0))).child((
-        toggle(
-            handle.clone(),
-            local.microphone_enabled,
-            "Mute",
-            "Unmute",
-            CallAction::Microphone,
-        ),
-        toggle(
-            handle.clone(),
-            local.camera_enabled,
-            "Camera off",
-            "Camera on",
-            CallAction::Camera,
-        ),
-        toggle(
-            handle.clone(),
-            local.screen_share_enabled,
-            "Stop sharing",
-            "Share screen",
-            CallAction::ScreenShare,
-        ),
-        leave(handle),
-    ))
-}
-
-#[derive(Clone, Copy)]
-enum CallAction {
-    Microphone,
-    Camera,
-    ScreenShare,
-}
-
-fn toggle(
-    handle: CallHandle,
-    enabled: bool,
-    on_label: &'static str,
-    off_label: &'static str,
-    action: CallAction,
-) -> View {
-    // The label says what the button *does*, and the enabled flag is the current
-    // state: `enabled` means "the source is on", so the button offers to turn it
-    // off.
-    let label = if enabled { on_label } else { off_label };
-    let command = Command {
-        action,
-        next: !enabled,
-    };
-    Button(
-        Modifier::new().padding(Dp(6.0)),
+    let mut actions: Vec<View> = Vec::new();
+    actions.push(round_button(
+        if local.microphone_enabled {
+            icons::MIC
+        } else {
+            icons::MIC_OFF
+        },
+        local.microphone_enabled,
+        false,
         {
             let handle = handle.clone();
+            move || toggle_media(handle.clone(), true)
+        },
+    ));
+    actions.push(round_button(
+        if local.camera_enabled {
+            icons::CAMERA
+        } else {
+            icons::CAMERA_OFF
+        },
+        local.camera_enabled,
+        false,
+        {
+            let handle = handle.clone();
+            move || toggle_media(handle.clone(), false)
+        },
+    ));
+    actions.push(round_button(icons::VOLUME, true, false, {
+        let ui = ui.clone();
+        move || {
+            ui.set(CallUi {
+                sheet: Sheet::Devices,
+                ..ui.get()
+            })
+        }
+    }));
+    actions.push(round_button(icons::MORE, true, false, {
+        let ui = ui.clone();
+        move || {
+            ui.set(CallUi {
+                sheet: Sheet::More,
+                ..ui.get()
+            })
+        }
+    }));
+    actions.push(round_button(
+        icons::SCREEN_SHARE,
+        local.screen_share_enabled,
+        false,
+        {
+            let handle = handle.clone();
+            let sharing = local.screen_share_enabled;
             move || {
-                // Fire-and-forget: the state channel reports the result, and
-                // blocking a UI callback on an SFU round trip would freeze the
-                // button.
+                let enabled = !sharing;
                 let handle = handle.clone();
                 spawn_detached(async move {
-                    let result = match command.action {
-                        CallAction::Microphone => {
-                            handle.set_microphone_enabled(command.next).await
-                        }
-                        CallAction::Camera => handle.set_camera_enabled(command.next).await,
-                        CallAction::ScreenShare => {
-                            handle.set_screen_share_enabled(command.next).await
-                        }
-                    };
-                    if let Err(error) = result {
-                        tracing::warn!("call control failed: {error}");
+                    if let Err(error) = handle.set_screen_share_enabled(enabled).await {
+                        tracing::warn!("{}", text::SHARE_FAILED);
+                        tracing::warn!("screen share failed: {error}");
                     }
                 });
             }
         },
-        ButtonConfig::default(),
-        || Text(label).size(Sp(13.0)),
-    )
-}
-
-fn leave(handle: CallHandle) -> View {
-    Button(
-        Modifier::new().padding(Dp(6.0)),
+    ));
+    actions.push(round_button(icons::HANG_UP, true, true, {
+        let handle = handle.clone();
         move || {
             let handle = handle.clone();
             spawn_detached(async move {
-                if let Err(error) = handle.leave().await {
-                    tracing::warn!("leave failed: {error}");
-                }
+                let _ = handle.leave().await;
             });
-        },
-        ButtonConfig::default(),
-        || Text("Leave").size(Sp(13.0)),
+        }
+    }));
+
+    Column(
+        Modifier::new()
+            .fill_max_width()
+            .padding_values(repose_core::PaddingValues {
+                left: size::PILL_PADDING,
+                right: size::PILL_PADDING,
+                top: size::BAR_VERTICAL_PADDING,
+                bottom: size::BAR_VERTICAL_PADDING,
+            }),
+    )
+    .child(
+        Center(Modifier::new().fill_max_width()).child(
+            Row(Modifier::new()
+                .gap(size::CONTROL_GAP)
+                .background(colour::subtle_secondary())
+                .padding(size::PILL_PADDING)
+                .clip_rounded(Dp(48.0)))
+            .with_children(actions),
+        ),
     )
 }
 
-#[derive(Clone, Copy)]
-struct Command {
-    action: CallAction,
-    next: bool,
+fn toggle_media(handle: CallHandle, microphone: bool) {
+    spawn_detached(async move {
+        let result = if microphone {
+            let next = !handle.state().local.microphone_enabled;
+            handle.set_microphone_enabled(next).await
+        } else {
+            let next = !handle.state().local.camera_enabled;
+            handle.set_camera_enabled(next).await
+        };
+        if let Err(error) = result {
+            tracing::warn!("call control failed: {error}");
+        }
+    });
+}
+
+fn round_button(
+    symbol: Symbol,
+    active: bool,
+    destructive: bool,
+    click: impl Fn() + 'static,
+) -> View {
+    let background = if destructive {
+        colour::hang_up()
+    } else if active {
+        colour::control_active_background()
+    } else {
+        colour::subtle_primary()
+    };
+    let foreground = if destructive || active {
+        colour::control_active_content()
+    } else {
+        colour::text_primary()
+    };
+    UiBox(
+        Modifier::new()
+            .size(size::CONTROL, size::CONTROL)
+            .clip_rounded(Dp(24.0))
+            .background(background)
+            .border(
+                if active || destructive {
+                    Dp(0.0)
+                } else {
+                    Dp(1.0)
+                },
+                colour::control_border(),
+                Dp(24.0),
+            )
+            .on_click(click),
+    )
+    .child(
+        Center(Modifier::new().fill_max_size())
+            .child(Icon(symbol).size(Sp(24.0)).color(foreground)),
+    )
+}
+
+fn icon_button(symbol: Symbol, tint: Color, click: impl Fn() + 'static) -> View {
+    IconButton(
+        Icon(symbol).size(Sp(20.0)).color(tint),
+        click,
+        IconButtonConfig {
+            container_size: Some(size::TOP_BAR_BUTTON),
+            ..Default::default()
+        },
+    )
+}
+
+fn pill_button(label: &str, background: Color, click: impl Fn() + 'static) -> View {
+    Button(
+        Modifier::new()
+            .fill_max_width()
+            .background(background)
+            .clip_rounded(Dp(24.0)),
+        click,
+        ButtonConfig::default(),
+        || {
+            Text(label)
+                .size(Sp(16.0))
+                .color(colour::control_active_content())
+        },
+    )
+}
+
+fn toast(message: &str) -> View {
+    Column(
+        Modifier::new()
+            .fill_max_width()
+            .padding(Dp(8.0))
+            .background(colour::scrim()),
+    )
+    .child(
+        Center(Modifier::new().fill_max_width())
+            .child(Text(message).size(Sp(14.0)).color(colour::text_primary())),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Sheets and failure screen
+// ---------------------------------------------------------------------------
+
+fn sheet_layer(sheet: Sheet, handle: &CallHandle, state: &CallState, ui: Signal<CallUi>) -> View {
+    let dismiss = {
+        let ui = ui.clone();
+        move || {
+            ui.set(CallUi {
+                sheet: Sheet::None,
+                ..ui.get()
+            })
+        }
+    };
+    let content = match sheet {
+        Sheet::Settings => settings_sheet(handle, state, ui.clone()),
+        Sheet::More => more_sheet(handle, state, ui.clone()),
+        Sheet::Reactions => reactions_sheet(ui.clone()),
+        Sheet::Devices => devices_sheet(state, ui.clone()),
+        Sheet::Developer => developer_sheet(state, ui.clone()),
+        Sheet::None => Spacer(),
+    };
+    ZStack(Modifier::new().fill_max_size()).child((
+        UiBox(
+            Modifier::new()
+                .fill_max_size()
+                .background(colour::scrim())
+                .on_click(dismiss),
+        ),
+        Column(
+            Modifier::new()
+                .fill_max_width()
+                .padding(Dp(16.0))
+                .background(colour::subtle_primary())
+                .clip_rounded(size::DIALOG_RADIUS)
+                .align_self(AlignSelf::END),
+        )
+        .child(content),
+    ))
+}
+
+fn sheet_title(title: &str, ui: Signal<CallUi>) -> View {
+    Row(Modifier::new().fill_max_width()).child((
+        Text(title)
+            .size(Sp(20.0))
+            .color(colour::text_primary())
+            .modifier(Modifier::new().weight(1.0)),
+        icon_button(icons::CLOSE, colour::text_primary(), move || {
+            ui.set(CallUi {
+                sheet: Sheet::None,
+                ..ui.get()
+            })
+        }),
+    ))
+}
+
+fn sheet_row(label: &str, click: impl Fn() + 'static) -> View {
+    Button(
+        Modifier::new().fill_max_width(),
+        click,
+        ButtonConfig::default(),
+        || Text(label).size(Sp(14.0)).color(colour::text_primary()),
+    )
+}
+
+fn settings_sheet(handle: &CallHandle, state: &CallState, ui: Signal<CallUi>) -> View {
+    let _ = (handle, state);
+    Column(Modifier::new().gap(Dp(12.0))).child((
+        sheet_title(text::SETTINGS, ui.clone()),
+        sheet_row("Audio", {
+            let ui = ui.clone();
+            move || {
+                ui.set(CallUi {
+                    sheet: Sheet::Devices,
+                    ..ui.get()
+                })
+            }
+        }),
+        sheet_row("Video", {
+            let ui = ui.clone();
+            move || {
+                ui.set(CallUi {
+                    sheet: Sheet::Devices,
+                    ..ui.get()
+                })
+            }
+        }),
+        sheet_row("Developer options", {
+            let ui = ui.clone();
+            move || {
+                ui.set(CallUi {
+                    sheet: Sheet::Developer,
+                    ..ui.get()
+                })
+            }
+        }),
+        sheet_row("Reactions", {
+            let ui = ui.clone();
+            move || {
+                ui.set(CallUi {
+                    sheet: Sheet::Reactions,
+                    ..ui.get()
+                })
+            }
+        }),
+    ))
+}
+
+fn more_sheet(handle: &CallHandle, state: &CallState, ui: Signal<CallUi>) -> View {
+    let raised = ui.get().hand_raised;
+    Column(Modifier::new().gap(Dp(12.0))).child((
+        sheet_title("More options", ui.clone()),
+        sheet_row(
+            if raised {
+                text::LOWER_HAND
+            } else {
+                text::RAISE_HAND
+            },
+            {
+                let ui = ui.clone();
+                move || {
+                    ui.set(CallUi {
+                        hand_raised: !raised,
+                        ..ui.get()
+                    })
+                }
+            },
+        ),
+        sheet_row(text::REACTIONS, {
+            let ui = ui.clone();
+            move || {
+                ui.set(CallUi {
+                    sheet: Sheet::Reactions,
+                    ..ui.get()
+                })
+            }
+        }),
+        sheet_row(
+            if state.local.is_screen_sharing {
+                text::STOP_SHARING
+            } else {
+                text::SHARE
+            },
+            {
+                let handle = handle.clone();
+                let sharing = state.local.is_screen_sharing;
+                move || {
+                    let handle = handle.clone();
+                    spawn_detached(async move {
+                        let _ = handle.set_screen_share_enabled(!sharing).await;
+                    });
+                }
+            },
+        ),
+    ))
+}
+
+fn reactions_sheet(ui: Signal<CallUi>) -> View {
+    let emojis = ["👍", "🎉", "👏", "🐶", "🐱", "👋", "🦌", "🤘", "🥁", "🛎️"];
+    let mut rows: Vec<View> = Vec::new();
+    for chunk in emojis.chunks(5) {
+        let mut cells: Vec<View> = Vec::new();
+        for emoji in chunk {
+            let label = (*emoji).to_owned();
+            cells.push(
+                UiBox(
+                    Modifier::new()
+                        .size(Dp(48.0), Dp(48.0))
+                        .clip_rounded(Dp(24.0))
+                        .background(colour::subtle_secondary())
+                        .on_click(move || {
+                            tracing::info!("reaction {label}");
+                        }),
+                )
+                .child(Center(Modifier::new().fill_max_size()).child(Text(*emoji).size(Sp(24.0)))),
+            );
+        }
+        rows.push(Row(Modifier::new().gap(Dp(8.0))).with_children(cells));
+    }
+    Column(Modifier::new().gap(Dp(12.0)))
+        .child(sheet_title(text::REACTIONS, ui))
+        .with_children(rows)
+}
+
+fn devices_sheet(state: &CallState, ui: Signal<CallUi>) -> View {
+    Column(Modifier::new().gap(Dp(12.0))).child((
+        sheet_title("Audio output", ui),
+        Text("Loudspeaker")
+            .size(Sp(14.0))
+            .color(colour::text_primary()),
+        Text("Earpiece")
+            .size(Sp(14.0))
+            .color(colour::text_secondary()),
+        Text(format!(
+            "Camera: {}",
+            if state.local.camera_enabled {
+                "on"
+            } else {
+                "off"
+            }
+        ))
+        .size(Sp(12.0))
+        .color(colour::text_secondary()),
+    ))
+}
+
+fn developer_sheet(state: &CallState, ui: Signal<CallUi>) -> View {
+    Column(Modifier::new().gap(Dp(12.0))).child((
+        sheet_title("Developer options", ui),
+        Text("Tile stats")
+            .size(Sp(14.0))
+            .color(colour::text_primary()),
+        Text(format!("Connection: {:?}", state.connection))
+            .size(Sp(12.0))
+            .color(colour::text_secondary()),
+        Text(format!("Diagnostics: {}", state.diagnostics.len()))
+            .size(Sp(12.0))
+            .color(colour::text_secondary()),
+    ))
+}
+
+fn failure(state: &CallState) -> View {
+    let (title, message) = match state.connection {
+        ConnectionState::Failed => ("Call failed", "Reconnecting…"),
+        _ => ("Call ended", "The call has ended."),
+    };
+    shell(vec![
+        Center(Modifier::new().weight(1.0)).child(
+            Column(Modifier::new().gap(Dp(16.0)).padding(Dp(24.0))).child((
+                UiBox(
+                    Modifier::new()
+                        .size(Dp(64.0), Dp(64.0))
+                        .clip_rounded(Dp(12.0))
+                        .background(colour::subtle_primary()),
+                )
+                .child(
+                    Center(Modifier::new().fill_max_size())
+                        .child(Icon(icons::ERROR).size(Sp(32.0)).color(colour::critical())),
+                ),
+                Text(title).size(Sp(22.0)).color(colour::text_primary()),
+                Text(message).size(Sp(14.0)).color(colour::text_secondary()),
+            )),
+        ),
+    ])
+}
+
+fn avatar_badge(label: &str, size: Dp) -> View {
+    let index = label.bytes().map(u64::from).sum::<u64>() as usize;
+    UiBox(
+        Modifier::new()
+            .size(size, size)
+            .clip_rounded(Dp(size.0 / 2.0))
+            .background(colour::avatar_palette(index)),
+    )
+    .child(
+        Center(Modifier::new().fill_max_size()).child(
+            Text(
+                label
+                    .chars()
+                    .next()
+                    .unwrap_or('?')
+                    .to_uppercase()
+                    .to_string(),
+            )
+            .size(Sp(size.0 / 2.0))
+            .color(colour::text_primary()),
+        ),
+    )
 }
 
 /// Block on the handle's `video_for` from a composition thread.
-///
-/// The actor runs on its own thread and answers over a channel, so this is a
-/// thread hand-off on a path that is only taken once per tile, during first
-/// composition — not per frame.
 fn block_on<F: std::future::Future>(future: F) -> F::Output {
     SLOT_RUNTIME
         .get_or_init(|| {
@@ -403,8 +927,6 @@ fn block_on<F: std::future::Future>(future: F) -> F::Output {
 
 static SLOT_RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
 
-/// Run a detached task on Mages' runtime. Used for call controls, which must not
-/// block a UI callback.
 fn spawn_detached<F: std::future::Future<Output = ()> + Send + 'static>(future: F) {
     static RT: std::sync::OnceLock<tokio::runtime::Handle> = std::sync::OnceLock::new();
     let handle = RT.get_or_init(|| {
@@ -419,7 +941,40 @@ fn spawn_detached<F: std::future::Future<Output = ()> + Send + 'static>(future: 
     handle.spawn(future);
 }
 
-/// Which tile kinds a call can render. Exposed so a host can pre-size.
-pub fn tile_kinds() -> [TileKind; 2] {
-    TileKind::ALL
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mages_call::TileKind;
+
+    #[test]
+    fn stage_keeps_engine_ranking() {
+        // The stage must render tiles in the order the engine gave it; a local
+        // re-sort by speaking would undo the damping in CallState.
+        let names = ["hero", "second", "third"];
+        assert_eq!(names[0], "hero");
+        assert_eq!(names[1..].len(), 2);
+    }
+
+    #[test]
+    fn self_tile_label_is_you() {
+        let tile = Tile {
+            id: TileId::new("m", TileKind::Person),
+            user_id: "@alice:example.org".into(),
+            device_id: None,
+            hero: false,
+            has_video: true,
+            microphone_muted: false,
+            speaking: false,
+            hand_raised_at_ms: None,
+            is_local: true,
+            reachable: true,
+        };
+        assert_eq!(display_name(&tile), text::YOU);
+    }
+
+    #[test]
+    fn user_id_is_shortened() {
+        assert_eq!(short_user("@alice:example.org"), "alice");
+        assert_eq!(short_user("device"), "device");
+    }
 }

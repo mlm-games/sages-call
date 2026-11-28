@@ -10,7 +10,9 @@
 //! Android runner is not proof that this surface embeds inside Mages' Compose
 //! `Activity`. Both need proving separately.
 
+pub mod icons;
 pub mod screen;
+pub mod tokens;
 pub mod video_tile;
 
 pub use screen::call_screen;
@@ -30,9 +32,9 @@ use mages_call::{CallHandle, TileKind};
 /// The handle carries the call; this carries only the presentation. A Repose
 /// runner supplies the loop.
 pub fn run_desktop(handle: CallHandle) -> anyhow::Result<()> {
-    use repose_core::runtime::Scheduler;
     use repose_core::RenderContext;
-    use repose_platform::{run_desktop_app_with_config, AppConfig};
+    use repose_core::runtime::Scheduler;
+    use repose_platform::{AppConfig, run_desktop_app_with_config};
 
     let mut config = AppConfig::default();
     config.window_title = "Mages call".to_owned();
@@ -50,9 +52,9 @@ pub fn run_desktop(handle: CallHandle) -> anyhow::Result<()> {
 /// activity be found.
 #[cfg(target_os = "android")]
 pub fn run_android(handle: CallHandle) -> anyhow::Result<()> {
-    use repose_core::runtime::Scheduler;
     use repose_core::RenderContext;
-    use repose_platform::android::{run_android_app_with_options, AndroidOptions};
+    use repose_core::runtime::Scheduler;
+    use repose_platform::android::{AndroidOptions, run_android_app_with_options};
     use winit::platform::android::activity::AndroidApp;
 
     run_android_app_with_options(
