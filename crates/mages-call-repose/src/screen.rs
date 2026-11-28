@@ -684,6 +684,20 @@ fn sheet_layer(sheet: Sheet, handle: &CallHandle, state: &CallState, ui: Signal<
         Sheet::Developer => developer_sheet(state, ui.clone()),
         Sheet::None => Spacer(),
     };
+    let dialog = Column(
+        Modifier::new()
+            .width(Dp(580.0))
+            .height(Dp(460.0))
+            .padding(Dp(16.0))
+            .background(colour::subtle_primary())
+            .clip_rounded(size::DIALOG_RADIUS),
+    )
+    .child(content);
+    let positioned = if matches!(sheet, Sheet::Settings | Sheet::Developer | Sheet::Devices) {
+        Center(Modifier::new().fill_max_size()).child(dialog)
+    } else {
+        Column(Modifier::new().fill_max_width().align_items(AlignItems::END)).child(dialog)
+    };
     ZStack(Modifier::new().fill_max_size()).child((
         UiBox(
             Modifier::new()
@@ -691,15 +705,7 @@ fn sheet_layer(sheet: Sheet, handle: &CallHandle, state: &CallState, ui: Signal<
                 .background(colour::scrim())
                 .on_click(dismiss),
         ),
-        Column(
-            Modifier::new()
-                .fill_max_width()
-                .padding(Dp(16.0))
-                .background(colour::subtle_primary())
-                .clip_rounded(size::DIALOG_RADIUS)
-                .align_self(AlignSelf::END),
-        )
-        .child(content),
+        positioned,
     ))
 }
 
@@ -722,52 +728,65 @@ fn sheet_row(label: &str, click: impl Fn() + 'static) -> View {
     Button(
         Modifier::new().fill_max_width(),
         click,
-        ButtonConfig::default(),
+        ButtonConfig {
+            container_color: Some(colour::subtle_secondary()),
+            content_color: Some(colour::text_primary()),
+            state_elevation: None,
+            ..Default::default()
+        },
         || Text(label).size(Sp(14.0)).color(colour::text_primary()),
     )
 }
 
 fn settings_sheet(handle: &CallHandle, state: &CallState, ui: Signal<CallUi>) -> View {
-    let _ = (handle, state);
-    Column(Modifier::new().gap(Dp(12.0))).child((
-        sheet_title(text::SETTINGS, ui.clone()),
-        sheet_row("Audio", {
-            let ui = ui.clone();
-            move || {
-                ui.set(CallUi {
-                    sheet: Sheet::Devices,
-                    ..ui.get()
-                })
-            }
-        }),
-        sheet_row("Video", {
-            let ui = ui.clone();
-            move || {
-                ui.set(CallUi {
-                    sheet: Sheet::Devices,
-                    ..ui.get()
-                })
-            }
-        }),
-        sheet_row("Developer options", {
-            let ui = ui.clone();
-            move || {
-                ui.set(CallUi {
-                    sheet: Sheet::Developer,
-                    ..ui.get()
-                })
-            }
-        }),
-        sheet_row("Reactions", {
-            let ui = ui.clone();
-            move || {
-                ui.set(CallUi {
-                    sheet: Sheet::Reactions,
-                    ..ui.get()
-                })
-            }
-        }),
-    ))
+    let _ = handle;
+    let tabs = ["Audio", "Video", "Preferences", "Developer"];
+    let tab_row = Row(Modifier::new().fill_max_width().gap(Dp(4.0)))
+        .with_children(tabs.iter().enumerate().map(|(index, tab)| {
+            let selected = index == 0;
+            Button(
+                Modifier::new().weight(1.0),
+                {
+                    let ui = ui.clone();
+                    let tab = (*tab).to_owned();
+                    move || tracing::info!("settings tab {tab}")
+                },
+                ButtonConfig {
+                    container_color: Some(if selected {
+                        colour::accent()
+                    } else {
+                        colour::subtle_secondary()
+                    }),
+                    content_color: Some(if selected {
+                        colour::control_active_content()
+                    } else {
+                        colour::text_secondary()
+                    }),
+                    state_elevation: None,
+                    ..Default::default()
+                },
+                || Text(*tab).size(Sp(12.0)),
+            )
+        }).collect());
+
+    let content = Column(Modifier::new().fill_max_width().gap(Dp(12.0)))
+        .child(Text("Microphone").size(Sp(14.0)).color(colour::text_primary()))
+        .child(
+            Row(Modifier::new().fill_max_width().gap(Dp(8.0))).child((
+                Text("Default").size(Sp(12.0)).color(colour::text_primary()),
+                Text(if state.local.microphone_enabled { "●" } else { "○" })
+                    .size(Sp(12.0))
+                    .color(colour::accent()),
+            )),
+        )
+        .child(Text("Sound effect volume").size(Sp(12.0)).color(colour::text_secondary()))
+        .child(Text("Camera").size(Sp(14.0)).color(colour::text_primary()))
+        .child(Text("Blur the background").size(Sp(12.0)).color(colour::text_secondary()));
+
+    Column(Modifier::new().gap(Dp(12.0)))
+        .child(sheet_title(text::SETTINGS, ui))
+        .child(tab_row)
+        .child(content)
 }
 
 fn more_sheet(handle: &CallHandle, state: &CallState, ui: Signal<CallUi>) -> View {
