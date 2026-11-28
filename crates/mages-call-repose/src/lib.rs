@@ -17,7 +17,7 @@ pub mod screen;
 pub mod tokens;
 pub mod video_tile;
 
-pub use screen::call_screen;
+pub use screen::{call_screen, call_screen_avatar_only};
 pub use video_tile::{
     Report, VideoTileCallback, fit_rect as fit_video, payload, placeholder_colour, render_hint,
 };

@@ -23,3 +23,5 @@ pub const ERROR: Symbol = Symbol::new("error", '\u{E000}');
 
 pub const MINIMIZE: Symbol = Symbol::new("keyboard_arrow_down", '\u{E313}');
 pub const INVITE: Symbol = Symbol::new("person_add", '\u{EA4D}');
+
+pub const FULLSCREEN: Symbol = Symbol::new("fullscreen", '\u{E5D0}');

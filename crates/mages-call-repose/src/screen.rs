@@ -66,6 +66,16 @@ struct CallUi {
 
 /// The call screen. Recomposes whenever the call's state changes.
 pub fn call_screen(handle: CallHandle) -> View {
+    call_screen_inner(handle, true)
+}
+
+/// A call screen that shows avatar placeholders instead of video frames.
+/// Useful when the host has no real camera feed (fake or headless).
+pub fn call_screen_avatar_only(handle: CallHandle) -> View {
+    call_screen_inner(handle, false)
+}
+
+fn call_screen_inner(handle: CallHandle, show_video: bool) -> View {
     let seed = handle.clone();
     let shared: Arc<Mutex<CallState>> = (*remember(move || {
         let cell = Arc::new(Mutex::new(seed.state()));
@@ -84,7 +94,7 @@ pub fn call_screen(handle: CallHandle) -> View {
     match state.connection {
         ConnectionState::Idle | ConnectionState::OpeningSlot => lobby(handle, &state, ui),
         ConnectionState::Failed | ConnectionState::Ended => failure(&state),
-        _ => in_call(handle, &state, ui),
+        _ => in_call(handle, &state, ui, show_video),
     }
 }
 
@@ -180,12 +190,12 @@ fn preview_tile(state: &CallState) -> View {
 // In-call
 // ---------------------------------------------------------------------------
 
-fn in_call(handle: CallHandle, state: &CallState, ui: Signal<CallUi>) -> View {
+fn in_call(handle: CallHandle, state: &CallState, ui: Signal<CallUi>, show_video: bool) -> View {
     let mut layers = Vec::new();
     layers.push(shell(vec![
         top_bar("Call", state, &handle, ui.clone(), true),
         banner(state),
-        stage(&handle, state),
+        stage(&handle, state, show_video),
         diagnostics(state),
         controls(&handle, state, ui.clone()),
     ]));
@@ -214,6 +224,7 @@ fn top_bar(
     ui: Signal<CallUi>,
     in_call: bool,
 ) -> View {
+    let _ = in_call;
     let room = state
         .tiles
         .first()
@@ -230,46 +241,25 @@ fn top_bar(
         .height(size::TOP_BAR_HEIGHT)
         .padding(Dp(4.0)))
     .child((
-        icon_button(icons::MINIMIZE, colour::text_primary(), {
+        icon_button(icons::FULLSCREEN, colour::text_primary(), {
             let ui = ui.clone();
             move || ui.set(CallUi { minimized: true, ..ui.get() })
         }),
         Center(Modifier::new().weight(1.0)).child(
-            Column(Modifier::new().gap(Dp(2.0))).child((
-                Text(name)
-                    .size(Sp(16.0))
-                    .color(colour::text_primary())
-                    .single_line(),
-                if in_call {
-                    Text(format!("{} participants", state.tiles.len()))
-                        .size(Sp(12.0))
-                        .color(colour::text_secondary())
-                } else {
-                    UiBox(Modifier::new())
-                },
-            )),
+            Text(name)
+                .size(Sp(18.0))
+                .color(colour::text_primary())
+                .single_line(),
         ),
-        Row(Modifier::new().gap(Dp(2.0))).child((
-            icon_button(icons::PERSON, colour::text_primary(), {
-                let ui = ui.clone();
-                move || ui.set(CallUi {
-                    sheet: Sheet::Invite,
-                    invite_url: "https://matrix.to/#/!room:example.org".to_owned(),
-                    ..ui.get()
-                })
-            }),
-            icon_button(icons::MINIMIZE, colour::text_primary(), {
-                let ui = ui.clone();
-                move || ui.set(CallUi { pip: !ui.get().pip, ..ui.get() })
-            }),
-            icon_button(icons::SETTINGS, colour::text_primary(), move || {
-                ui.set(CallUi {
-                    sheet: Sheet::Settings,
-                    ..ui.get()
-                });
-            }),
-        )),
+        icon_button(icons::SETTINGS, colour::text_primary(), move || {
+            ui.set(CallUi {
+                sheet: Sheet::Settings,
+                ..ui.get()
+            });
+        }),
     ))
+    .modifier(Modifier::new())
+
 }
 
 fn banner(state: &CallState) -> View {
@@ -292,8 +282,8 @@ fn banner(state: &CallState) -> View {
     ))
 }
 
-/// Spotlight on rank 0, ranked grid below, matching Element Call's stage.
-fn stage(handle: &CallHandle, state: &CallState) -> View {
+/// Element Call's stage: a single ranked, scrollable column of tiles.
+fn stage(handle: &CallHandle, state: &CallState, show_video: bool) -> View {
     if state.tiles.is_empty() {
         return Center(Modifier::new().weight(1.0)).child(
             Column(Modifier::new().gap(Dp(12.0))).child((
@@ -302,73 +292,47 @@ fn stage(handle: &CallHandle, state: &CallState) -> View {
             )),
         );
     }
-    let hero = state.tiles[0].clone();
-    let rest = state.tiles[1..].to_vec();
-    let hero_name = display_name(&hero);
-    Column(Modifier::new().fill_max_size().gap(size::TILE_SPACING).padding(Dp(8.0)))
-        .with_children(vec![
-            Column(
-                Modifier::new()
-                    .fill_max_width()
-                    .required_size(Dp(800.0), Dp(450.0))
-                    .clip_rounded(size::TILE_RADIUS),
-            )
-            .child(
-                ZStack(Modifier::new().fill_max_size()).child((
-                    UiBox(Modifier::new().fill_max_size().background(colour::subtle_primary())),
-                    Center(Modifier::new().fill_max_size())
-                        .child(avatar_badge(&hero_name, size::AVATAR_SPOTLIGHT)),
-                    video_tile(handle, &hero, state, false, Some((Dp(800.0), Dp(450.0)))),
-                    Column(Modifier::new().fill_max_size().justify_content(JustifyContent::FLEX_END))
-                        .child(caption(&hero)),
-                )),
-            ),
-            grid(handle, &rest, state),
-        ])
-}
-
-fn grid(handle: &CallHandle, tiles: &[Tile], state: &CallState) -> View {
-    if tiles.is_empty() {
-        return Spacer();
-    }
-    let columns = (tiles.len() as f64).sqrt().ceil().max(1.0) as usize;
-    Grid(
-        columns,
-        Modifier::new().fill_max_width().weight(3.0),
-        {
-            let mut cells: Vec<View> = Vec::with_capacity(tiles.len());
-            for tile in tiles {
-                cells.push(tile_cell(handle, tile, state));
-            }
-            cells
-        },
-        Dp(6.0),
-        Dp(6.0),
+    let tiles = state.tiles.clone();
+    let columns = 2usize;
+    Center(Modifier::new().fill_max_size()).child(
+        Grid(
+            columns,
+            Modifier::new().gap(size::TILE_SPACING),
+            tiles
+                .iter()
+                .map(|tile| tile_card(handle, tile, state, show_video))
+                .collect(),
+            Dp(6.0),
+            Dp(6.0),
+        ),
     )
 }
 
-fn tile_cell(handle: &CallHandle, tile: &Tile, state: &CallState) -> View {
+fn tile_card(handle: &CallHandle, tile: &Tile, state: &CallState, show_video: bool) -> View {
     let name = display_name(tile);
+    let mut layers: Vec<View> = vec![
+        UiBox(
+            Modifier::new()
+                .fill_max_size()
+                .background(colour::subtle_primary())
+                .clip_rounded(size::TILE_RADIUS),
+        ),
+        Center(Modifier::new().fill_max_size())
+            .child(avatar_badge(&name, size::AVATAR_SPOTLIGHT)),
+    ];
+    if show_video && tile.has_video {
+        layers.push(video_tile(handle, tile, state, false, None));
+    }
+    layers.push(
+        Column(Modifier::new().fill_max_size().justify_content(JustifyContent::FLEX_END))
+            .child(caption(tile)),
+    );
     Column(
         Modifier::new()
-            .fill_max_width()
-            .required_size(Dp(200.0), Dp(150.0))
+            .required_size(Dp(300.0), Dp(210.0))
             .clip_rounded(size::TILE_RADIUS),
     )
-    .child(
-        ZStack(Modifier::new().fill_max_size()).child((
-            UiBox(
-                Modifier::new()
-                    .fill_max_size()
-                    .background(colour::subtle_primary())
-                    .clip_rounded(size::TILE_RADIUS),
-            ),
-            Center(Modifier::new().fill_max_size()).child(avatar_badge(&name, size::AVATAR_TILE)),
-            video_tile(handle, tile, state, false, Some((Dp(200.0), Dp(150.0)))),
-            Column(Modifier::new().fill_max_size().justify_content(JustifyContent::FLEX_END))
-                .child(caption(tile)),
-        )),
-    )
+    .child(ZStack(Modifier::new().fill_max_size()).with_children(layers))
 }
 
 /// The leaf that draws pixels. Repose's documented seam: a
