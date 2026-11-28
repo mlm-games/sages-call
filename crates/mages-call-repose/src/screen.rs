@@ -284,6 +284,7 @@ fn stage(handle: &CallHandle, state: &CallState) -> View {
             caption(&hero),
             grid(handle, &rest, state),
         ])
+}
 
 fn grid(handle: &CallHandle, tiles: &[Tile], state: &CallState) -> View {
     if tiles.is_empty() {
@@ -306,12 +307,9 @@ fn grid(handle: &CallHandle, tiles: &[Tile], state: &CallState) -> View {
 }
 
 fn tile_cell(handle: &CallHandle, tile: &Tile, state: &CallState) -> View {
-    Column(Modifier::new().fill_max_size().gap(Dp(2.0))).child((
-        video_tile(handle, tile, state, false).modifier(
-            Modifier::new()
-                .fill_max_size()
-                .clip_rounded(size::TILE_RADIUS),
-        ),
+    Column(Modifier::new().fill_max_width().height(Dp(150.0)).gap(Dp(2.0))).child((
+        video_tile(handle, tile, state, false)
+            .modifier(Modifier::new().fill_max_width().weight(1.0)),
         caption(tile),
     ))
 }
