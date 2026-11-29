@@ -320,6 +320,7 @@ pub fn spawn(rt: tokio::runtime::Handle, sink: Arc<dyn AudioSink>) -> CallHandle
                 backend: None,
                 events: None,
                 tiles: None,
+                status: None,
                 pumps: BTreeMap::new(),
                 writes: Vec::new(),
                 publications: Publications::default(),
@@ -456,6 +457,7 @@ struct Actor {
     backend: Option<Box<dyn CallBackend>>,
     events: Option<broadcast::Receiver<matrix_rtc_media::CallEvent>>,
     tiles: Option<watch::Receiver<matrix_rtc_media::TileRoster>>,
+    status: Option<watch::Receiver<matrix_rtc_media::CallStatus>>,
     /// One pump per live remote stream, keyed by `(member_id, stream kind)`.
     pumps: BTreeMap<(String, MediaStreamKind), Task>,
     /// Outstanding awaited media writes, reaped each loop turn.
@@ -510,6 +512,7 @@ impl Actor {
 
             self.settle_pending_publications();
             self.drain_events();
+            self.drain_status().await;
             self.check_tiles_changed();
             self.reap_writes();
             ticker.tick().await;
@@ -550,6 +553,12 @@ impl Actor {
                 }
                 Err(broadcast::error::TryRecvError::Closed) => {
                     self.events = None;
+                    self.note(Diagnostic::warning(
+                        DiagnosticKind::NetworkLost,
+                        "the call ended".to_owned(),
+                    ));
+                    self.drop_backend();
+                    self.set_connection(ConnectionState::Ended);
                     break;
                 }
             }
@@ -561,6 +570,46 @@ impl Actor {
                 format!("missed {missed} call events; resynchronised from the roster"),
             ));
         }
+    }
+
+    /// v0.5 reports end reasons and degraded media on the join lifecycle rather
+    /// than on the event stream. The engine has already left by the time it
+    /// reports an end, but `leave` is idempotent, so still issue it to release
+    /// anything the engine kept alive.
+    async fn drain_status(&mut self) {
+        let Some(mut status) = self.status.take() else {
+            return;
+        };
+        while status.has_changed().unwrap_or(false) {
+            match status.borrow_and_update().clone() {
+                matrix_rtc_media::CallStatus::Connecting
+                | matrix_rtc_media::CallStatus::Calling { .. } => {
+                    self.set_connection(ConnectionState::Joining);
+                }
+                matrix_rtc_media::CallStatus::Connected { degraded, .. } => {
+                    self.set_connection(if degraded {
+                        ConnectionState::Reconnecting
+                    } else {
+                        ConnectionState::Connected
+                    });
+                }
+                matrix_rtc_media::CallStatus::Ended { reason } => {
+                    self.note(Diagnostic::warning(
+                        DiagnosticKind::NetworkLost,
+                        format!("the call ended: {reason:?}"),
+                    ));
+                    let mut backend = self.backend.take();
+                    self.drop_backend();
+                    if let Some(backend) = backend.as_mut() {
+                        let _ = backend.leave().await;
+                    }
+                    self.set_connection(ConnectionState::Ended);
+                    self.refresh();
+                    return;
+                }
+            }
+        }
+        self.status = Some(status);
     }
 
     /// Whether the engine's roster has moved since the last snapshot.
@@ -723,6 +772,7 @@ impl Actor {
         // re-reads the roster when something tells it to.
         self.events = backend.take_call_events();
         self.tiles = backend.take_tiles();
+        self.status = backend.take_status();
         self.backend = Some(backend);
         self.set_connection(ConnectionState::Connected);
         self.refresh();
@@ -741,6 +791,7 @@ impl Actor {
         self.writes.clear();
         self.events = None;
         self.tiles = None;
+        self.status = None;
         self.levels.clear();
         self.active_speakers.clear();
         self.capture_seen.lock().expect("capture seen").clear();
@@ -907,28 +958,6 @@ impl Actor {
     fn apply_event(&mut self, event: matrix_rtc_media::CallEvent) {
         use matrix_rtc_media::CallEvent as E;
         match event {
-            E::Ended { reason } => {
-                self.note(Diagnostic::warning(
-                    DiagnosticKind::NetworkLost,
-                    match reason {
-                        matrix_rtc_media::EndedReason::Left => "the call ended".to_owned(),
-                        matrix_rtc_media::EndedReason::ConnectionClosed { message } => {
-                            format!("the transport closed: {message}")
-                        }
-                    },
-                ));
-                // The engine finished the call itself, so there is nothing left to
-                // leave - but local state still has to come down.
-                self.drop_backend();
-                self.set_connection(ConnectionState::Ended);
-            }
-            E::MediaConnectionState { degraded } => {
-                self.set_connection(if degraded {
-                    ConnectionState::Reconnecting
-                } else {
-                    ConnectionState::Connected
-                });
-            }
             E::ActiveSpeakers { speakers } => {
                 self.levels = speakers
                     .iter()
@@ -1125,6 +1154,7 @@ impl Actor {
         self.writes.clear();
         self.events = None;
         self.tiles = None;
+        self.status = None;
         self.levels.clear();
         self.active_speakers.clear();
     }

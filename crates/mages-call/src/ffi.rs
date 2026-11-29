@@ -558,10 +558,8 @@ pub enum FfiElementCallCompat {
     /// Current MSC4143 and MSC4354 only. The default, and the only mode a
     /// spec-current peer can read.
     Off,
-    /// The `matrix_2_0` mode: MSC4354 sticky events carrying the pre-2026 field
-    /// names. Media keys go out as `io.element.call.encryption_keys` instead of
-    /// the spec type, so a call joined this way does not exchange keys with
-    /// spec-current peers.
+    /// Element Call's former `matrix_2_0` mode. matrix-rust-rtc v0.5 no longer
+    /// writes that dialect: the real backend warns and joins spec-current.
     StickyEvents,
     /// The `compatibility` mode — membership as pre-MSC4354 room state, and the
     /// default in both Element Call implementations. Nothing about such a call
@@ -578,9 +576,8 @@ pub enum FfiElementCallCompat {
 pub struct FfiCallConfig {
     /// `None` uses the engine default, `m.call#ROOM`.
     pub slot_id: Option<String>,
-    /// A hand-configured SFU endpoint, for a homeserver that advertises none.
-    /// The homeserver's own transport endpoint is tried first regardless; `None`
-    /// means the engine takes a fallback from `.well-known` instead.
+    /// An explicit SFU WebSocket URL that overrides `/rtc/transports`
+    /// discovery. `None` leaves discovery to the engine.
     pub livekit_service_url_fallback: Option<String>,
     pub element_call_compat: FfiElementCallCompat,
     /// Whether a peer's device must be cross-signed before its media key is

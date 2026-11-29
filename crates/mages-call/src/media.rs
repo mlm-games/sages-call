@@ -102,7 +102,7 @@ pub fn member(member: &Participant) -> Member {
         user_id: member.user_id.clone(),
         device_id: member.device_id.clone(),
         is_local: member.is_local,
-        reachable: member.reachable,
+        reachable: !matches!(member.connection, matrix_rtc_media::ConnectionState::Unreachable),
         hand_raised_at_ms: member.hand_raised_at_ms,
         joined_at_ms: member.joined_at_ms,
         streams: member
@@ -133,7 +133,7 @@ pub fn tile(t: &matrix_rtc_media::CallTile) -> Tile {
         // beside the roster, never in it. `snapshot` resolves localness against
         // the participant roster, where `is_local` actually lives.
         is_local: false,
-        reachable: t.reachable,
+        reachable: !matches!(t.connection, matrix_rtc_media::ConnectionState::Unreachable),
     }
 }
 
@@ -198,7 +198,9 @@ pub fn snapshot(
                 speaking,
                 hand_raised_at_ms: participant.and_then(|p| p.hand_raised_at_ms),
                 is_local: own_id.as_deref() == Some(entry.id.member_id.as_str()),
-                reachable: participant.map(|p| p.reachable).unwrap_or(false),
+                reachable: participant
+                    .map(|p| !matches!(p.connection, matrix_rtc_media::ConnectionState::Unreachable))
+                    .unwrap_or(false),
             }
         })
         .collect();
@@ -222,7 +224,7 @@ pub fn derive_tiles(
     speaking: &std::collections::HashSet<String>,
     ranked_speaking: &std::collections::HashSet<String>,
 ) -> matrix_rtc_media::Tiles {
-    matrix_rtc_media::tile::derive_tiles(participants, speaking, ranked_speaking)
+    matrix_rtc_media::tile::derive_tiles(participants, speaking, ranked_speaking, 0)
 }
 
 /// An engine video frame becomes ours. `received_at` is stamped **here**, on
@@ -371,7 +373,7 @@ fn key_rejection(reason: &KeyRejection) -> String {
         KeyRejection::Cleartext => {
             "sent unencrypted, so the sender cannot be authenticated".to_owned()
         }
-        KeyRejection::NotCrossSigned => "the sending device is not cross-signed".to_owned(),
+        KeyRejection::SenderNotConfirmed => "the sending device is not cross-signed".to_owned(),
         KeyRejection::RoomMismatch { claimed } => {
             format!("claims to belong to {claimed}, which is not this call's room")
         }

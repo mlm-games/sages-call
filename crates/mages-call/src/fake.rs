@@ -200,7 +200,7 @@ impl FakeBackend {
                 key_index: Some(0),
                 sender_user_id: Some("@fake0:example.org".to_owned()),
                 sender_device_id: Some("FAKE0".to_owned()),
-                reason: matrix_rtc_core::KeyRejection::NotCrossSigned,
+                reason: matrix_rtc_core::KeyRejection::SenderNotConfirmed,
             });
     }
 
@@ -612,7 +612,8 @@ fn roster(config: &FakeConfig) -> (Vec<Participant>, String) {
         user_id: "@you:example.org".to_owned(),
         device_id: Some("FAKEDEVICE".to_owned()),
         is_local: true,
-        reachable: true,
+        connection: matrix_rtc_media::ConnectionState::Connected,
+        unable_to_decrypt: None,
         streams: vec![
             StreamState {
                 kind: MediaStreamKind::Microphone,
@@ -624,6 +625,7 @@ fn roster(config: &FakeConfig) -> (Vec<Participant>, String) {
             },
         ],
         hand_raised_at_ms: None,
+        hand_raised_position: None,
         joined_at_ms: Some(0),
     });
     for index in 0..config.members {
@@ -648,9 +650,11 @@ fn roster(config: &FakeConfig) -> (Vec<Participant>, String) {
             user_id: format!("@fake{index}:example.org"),
             device_id: Some(format!("FAKE{index}")),
             is_local: false,
-            reachable: true,
+            connection: matrix_rtc_media::ConnectionState::Connected,
             streams,
             hand_raised_at_ms: (index == 1).then_some(1_000),
+            hand_raised_position: (index == 1).then_some(1),
+            unable_to_decrypt: None,
             joined_at_ms: Some(1_000 + index as u64),
         });
     }

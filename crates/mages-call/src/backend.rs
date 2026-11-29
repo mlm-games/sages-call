@@ -21,8 +21,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use matrix_rtc_media::{
-    CallEvent, LocalTrackHandle, MediaConstraints, MediaStreamKind, Participant, PublishOptions,
-    RemoteTrackHandle, TileRoster,
+    CallEvent, CallStatus, LocalTrackHandle, MediaConstraints, MediaStreamKind, Participant,
+    PublishOptions, RemoteTrackHandle, TileRoster,
 };
 use tokio::sync::{broadcast, watch};
 
@@ -37,19 +37,15 @@ use crate::state::{RenderHint, SessionLifecycle, TileId};
 /// neither of the shapes that implies, so being seen by it means matching the
 /// mode its deployment runs.
 ///
-/// Element Call carries two, and both of its implementations default to the
-/// first: `compatibility` — membership as `org.matrix.msc3401.call.member` room
-/// state, SFU identity `{user}:{device}` — is [`StateEvents`](Self::StateEvents),
-/// while `matrix_2_0`, its stated target, is MSC4354 sticky events carrying the
-/// pre-2026 field names: [`StickyEvents`](Self::StickyEvents).
+/// Element Call's older `compatibility` mode — membership as
+/// `org.matrix.msc3401.call.member` room state — is [`StateEvents`](Self::StateEvents).
+/// Its `matrix_2_0` dialect is no longer written by matrix-rust-rtc v0.5;
+/// [`StickyEvents`](Self::StickyEvents) is kept only as a warned no-op that
+/// joins in the spec-current format.
 ///
-/// The cost is not additive. A leave cannot ride alongside the spec one, and in
-/// [`StickyEvents`](Self::StickyEvents) media keys go out as
-/// `io.element.call.encryption_keys` *instead of* `m.rtc.encryption_key`,
-/// because a to-device message has one type — so a call joined in that mode
-/// exchanges keys with that generation and not with spec-current peers.
-/// [`StateEvents`](Self::StateEvents) is the further one: nothing about such a
-/// call is visible to a spec-current peer at all.
+/// A [`StateEvents`](Self::StateEvents) call is not visible to spec-current
+/// peers at all. [`StickyEvents`](Self::StickyEvents) no longer changes the
+/// wire format; the real backend logs a warning and joins spec-current.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ElementCallCompat {
     #[default]
@@ -91,10 +87,9 @@ pub struct ConnectRequest {
     pub slot_id: Option<String>,
     /// Only honoured for `StartCall`: ask the homeserver to notify the room.
     pub ring: bool,
-    /// A hand-configured SFU endpoint, for a homeserver that advertises none.
-    ///
-    /// Tried after the homeserver's own transport endpoint. `None` means the
-    /// engine takes one from `.well-known` instead.
+    /// An explicit SFU WebSocket URL that overrides `/rtc/transports`
+    /// discovery. `None` leaves discovery to the engine; there is no
+    /// `.well-known` fallback.
     pub livekit_service_url_fallback: Option<String>,
     pub element_call_compat: ElementCallCompat,
     pub sender_verification: SenderVerification,
@@ -124,6 +119,13 @@ pub trait CallBackend {
 
     /// Watch the ranked tile roster, handed over for the same reason.
     fn take_tiles(&mut self) -> Option<watch::Receiver<TileRoster>>;
+
+    /// Watch the join lifecycle. v0.5 reports end reasons and degraded media
+    /// here rather than on the event stream; a backend without a lifecycle
+    /// (the fake one) leaves this as `None`.
+    fn take_status(&mut self) -> Option<watch::Receiver<CallStatus>> {
+        None
+    }
 
     fn participants(&self) -> Vec<Participant>;
 

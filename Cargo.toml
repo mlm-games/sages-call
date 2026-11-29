@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/mages-call", "crates/mages-call-repose", "crates/mages-call-ffi", "examples/call-lab"]
+members = ["crates/mages-call", "crates/mages-call-repose", "crates/mages-call-ffi", "crates/matrix-rtc-media", "crates/matrix-rtc-matrix-sdk", "examples/call-lab"]
 
 [workspace.package]
 version = "0.1.0"
@@ -23,18 +23,17 @@ futures-util = "0.3"
 thiserror = "2"
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 
-matrix-rtc-core = { git = "https://github.com/element-hq/matrix-rust-rtc", tag = "v0.4.0-rc.1" }
-matrix-rtc-media = { git = "https://github.com/element-hq/matrix-rust-rtc", tag = "v0.4.0-rc.1" }
-matrix-rtc-livekit = { git = "https://github.com/element-hq/matrix-rust-rtc", tag = "v0.4.0-rc.1" }
-# The SAME git revision matrix-rust-rtc pins. This is the single most important
-# line in this manifest: `matrix-rtc-livekit`'s `Call::join` takes a
-# `matrix_sdk::Room`, and Rust has no notion of two compatible-but-distinct
-# copies of a crate. A crates.io `matrix-sdk` here and a git one there resolves
-# to two crates, and every `Room` crossing the boundary is a type error.
-#
-# A consuming workspace (Mages) must therefore resolve its `matrix-sdk` to this
-# same source, or the `Call` facade will not accept its rooms. See crates/mages-call/README.md.
-matrix-sdk = { git = "https://github.com/matrix-org/matrix-rust-sdk", rev = "c6ad52ecc09eaa36601f55effb0a48a533eb87dd", default-features = false, features = [
+matrix-rtc-media = { path = "crates/matrix-rtc-media" }
+matrix-rtc-core = { git = "https://github.com/element-hq/matrix-rust-rtc", tag = "v0.5.0" }
+matrix-rtc-call = { git = "https://github.com/element-hq/matrix-rust-rtc", tag = "v0.5.0" }
+matrix-rtc-transport = { git = "https://github.com/element-hq/matrix-rust-rtc", tag = "v0.5.0" }
+matrix-rtc-call-sdk = { git = "https://github.com/element-hq/matrix-rust-rtc", tag = "v0.5.0" }
+matrix-rtc-livekit = { git = "https://github.com/element-hq/matrix-rust-rtc", tag = "v0.5.0" }
+# The engine's `LiveKitCall::join` takes a `matrix_sdk::Room`. Every crate in the
+# graph must therefore resolve matrix-sdk to the same source. matrix-rust-rtc
+# pins upstream main; the [patch] below redirects it to Mages' fork, which is
+# where the 0.20 SDK and the MSC4195 LiveKit token endpoints live.
+matrix-sdk = { git = "https://github.com/mlm-games/matrix-rust-sdk", branch = "media-metrics-redaction", default-features = false, features = [
     "e2e-encryption",
     "sqlite",
     "bundled-sqlite",
@@ -43,10 +42,23 @@ matrix-sdk = { git = "https://github.com/matrix-org/matrix-rust-sdk", rev = "c6a
     "rustls-aws-lc-rs",
 ] }
 
-# Replicated verbatim from matrix-rust-rtc's workspace manifest. Cargo does not
-# propagate a dependency's [patch] to this workspace, and matrix-rust-sdk
-# carries these pins in its own [patch] tables, so without them the SDK fails to
-# build. Source: matrix-rust-rtc@v0.4.0-rc.1 Cargo.toml:65-73.
+[patch."https://github.com/element-hq/matrix-rust-rtc"]
+matrix-rtc-matrix-sdk = { path = "crates/matrix-rtc-matrix-sdk" }
+
+[patch."https://github.com/element-hq/matrix-rust-rtc?tag=v0.5.0"]
+matrix-rtc-matrix-sdk = { path = "crates/matrix-rtc-matrix-sdk" }
+
+[patch."https://github.com/matrix-org/matrix-rust-sdk"]
+matrix-sdk = { git = "https://github.com/mlm-games/matrix-rust-sdk", branch = "media-metrics-redaction" }
+matrix-sdk-base = { git = "https://github.com/mlm-games/matrix-rust-sdk", branch = "media-metrics-redaction" }
+matrix-sdk-common = { git = "https://github.com/mlm-games/matrix-rust-sdk", branch = "media-metrics-redaction" }
+matrix-sdk-crypto = { git = "https://github.com/mlm-games/matrix-rust-sdk", branch = "media-metrics-redaction" }
+matrix-sdk-sqlite = { git = "https://github.com/mlm-games/matrix-rust-sdk", branch = "media-metrics-redaction" }
+matrix-sdk-store-encryption = { git = "https://github.com/mlm-games/matrix-rust-sdk", branch = "media-metrics-redaction" }
+matrix-sdk-ui = { git = "https://github.com/mlm-games/matrix-rust-sdk", branch = "media-metrics-redaction" }
+matrix-sdk-indexeddb = { git = "https://github.com/mlm-games/matrix-rust-sdk", branch = "media-metrics-redaction" }
+matrix-sdk-search = { git = "https://github.com/mlm-games/matrix-rust-sdk", branch = "media-metrics-redaction" }
+
 [patch.crates-io]
 async-compat = { git = "https://github.com/element-hq/async-compat", rev = "5a27c8b290f1f1dcfc0c4ec22c464e38528aa591" }
 const_panic = { git = "https://github.com/jplatte/const_panic", rev = "e0b317a9a7bde2d48a7d15b6a60d70e4a41d3b5f" }

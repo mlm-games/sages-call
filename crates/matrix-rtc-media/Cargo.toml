@@ -1,0 +1,15 @@
+[package]
+name = "matrix-rtc-media"
+description = "Compatibility surface for the transport-neutral media types moved in matrix-rust-rtc v0.5"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+matrix-rtc-core = { workspace = true }
+matrix-rtc-call = { workspace = true }
+matrix-rtc-transport = { workspace = true }
+matrix-rtc-call-sdk = { workspace = true }

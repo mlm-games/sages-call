@@ -18,7 +18,14 @@ fake = []
 # The MSC4195 LiveKit transport. The only feature that pulls libwebrtc (native
 # C++ via webrtc-sys), so it is off by default and CI jobs without a C++ toolchain
 # must not enable it.
-matrixrtc = ["dep:matrix-rtc-livekit", "dep:matrix-sdk"]
+matrixrtc = [
+    "dep:matrix-rtc-livekit",
+    "dep:matrix-rtc-call-sdk",
+    "dep:matrix-rtc-call",
+    "dep:matrix-sdk",
+    "matrix-rtc-call-sdk/livekit",
+    "matrix-rtc-call-sdk/matrix-sdk",
+]
 
 # The UniFFI data layer: flat records and enums a language binding can carry.
 # Types only — objects, traits and `setup_scaffolding!` stay in the cdylib, since
@@ -36,12 +43,15 @@ tracing = { workspace = true }
 # wasm. Every frame, constraint and tile conversion lives against these types, so
 # the mapping is compiled and testable without the LiveKit transport.
 matrix-rtc-core = { workspace = true }
+matrix-rtc-call = { workspace = true, optional = true }
 matrix-rtc-media = { workspace = true }
+matrix-rtc-transport = { workspace = true }
+matrix-rtc-call-sdk = { workspace = true, optional = true }
 
-# The `matrix-sdk` feature is what turns on the SDK-backed `Call` facade,
-# the sticky-event bridge and the default `OpenIdTokenSource`. Without it the
-# crate is a transport with no way to join.
-matrix-rtc-livekit = { workspace = true, optional = true, features = ["matrix-sdk"] }
+# The v0.5 engine obtains the LiveKit JWT through the host backend's
+# `livekit_token`, backed by the SDK's `/rtc/livekit/get_token` endpoint.
+matrix-rtc-livekit = { workspace = true, optional = true }
+
 matrix-sdk = { workspace = true, optional = true }
 
 # Version-locked to Mages' own `uniffi`. Two major versions of the derive in one
@@ -64,4 +74,5 @@ async-trait = "0.1"
 # `compile_error!`.
 tokio = { workspace = true, features = ["test-util", "rt-multi-thread"] }
 matrix-rtc-core = { workspace = true }
-matrix-rtc-media = { workspace = true }
+matrix-rtc-transport = { workspace = true }
+matrix-rtc-call-sdk = { workspace = true }

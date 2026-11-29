@@ -19,7 +19,9 @@ fn member(id: &str, local: bool, streams: Vec<StreamState>) -> Participant {
         user_id: format!("{}:example.org", id.replace('!', "@")),
         device_id: Some("DEV".to_owned()),
         is_local: local,
-        reachable: true,
+        connection: matrix_rtc_media::ConnectionState::Connected,
+        unable_to_decrypt: None,
+        hand_raised_position: None,
         streams,
         hand_raised_at_ms: None,
         joined_at_ms: Some(0),
@@ -595,7 +597,7 @@ fn a_refused_key_explains_why_it_was_refused() {
     // so the reason is carried through rather than flattened.
     let note = media::key_discarded(
         "!m:example.org",
-        &matrix_rtc_core::KeyRejection::NotCrossSigned,
+        &matrix_rtc_core::KeyRejection::SenderNotConfirmed,
     );
     assert!(note.message.contains("cross-signed"));
 

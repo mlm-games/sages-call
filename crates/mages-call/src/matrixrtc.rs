@@ -1,26 +1,26 @@
 //! The MSC4195 LiveKit transport. The only file that knows `matrix-rust-rtc`.
 //!
-//! Three upstream facts shape this, and all three are load-bearing:
+//! v0.5 moved token acquisition into the host's `MatrixBackend`: the SDK-backed
+//! backend sends the homeserver's `/rtc/livekit/get_token` request, so this
+//! adapter only supplies the join options and the optional SFU URL override.
+//! `LiveKitCall::join` publishes the membership, arms the delayed leave, and
+//! reports lifecycle changes through `subscribe_status`, which the actor drains.
 //!
-//! * `Call::join` **must** run inside a `tokio::task::LocalSet` — it panics
-//!   outside one, because the core's command sender is `?Send`. The actor thread
-//!   provides it; [`Livekit::connect`] must not be called from anywhere else.
-//! * `Call::leave` **consumes** the `Call`. It is moved out of the `Option` here,
-//!   so the actor keeps a `&mut self` backend and this stays the only place that
-//!   satisfies the consuming signature — and the only place that sends the Matrix
-//!   leave event. A dropped `Call` does not.
-//! * The SDK the engine was built against is a pinned git revision, not
-//!   crates.io. Mages must resolve `matrix-sdk` to that same source, or
-//!   `Call::join` will not accept Mages' `Room`. See the workspace manifest.
+//! `LiveKitCall::leave` consumes the call, so it is moved out of the `Option`
+//! here and this stays the only place that sends the Matrix leave event.
 
 use std::cell::RefCell;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use matrix_rtc_core::{EncryptionConfig, SlotEncryption};
+use matrix_rtc_call::{CallKind, GroupNotify, RingConfig};
+use matrix_rtc_core::{
+    EncryptionConfig, LiveKitTransport, SlotEncryption,
+    compat::MembershipFormat,
+};
 use matrix_rtc_media::{
-    CallEvent, LocalTrackHandle, MediaConstraints, MediaStreamKind, Participant, PublishOptions,
-    RemoteTrackHandle, TileRoster,
+    CallEvent, CallStatus, LocalTrackHandle, MediaConstraints, MediaStreamKind, Participant,
+    PublishOptions, RemoteTrackHandle, TileRoster,
 };
 use tokio::sync::{broadcast, watch};
 
@@ -38,11 +38,11 @@ pub const SCREEN_HEIGHT: u32 = 1080;
 
 /// The room a call happens in. A clone of the SDK's `Room`, which is itself a
 /// handle onto the live `Client` — so holding one does not pin a session, and
-/// `Call::join` sees the same client Mages is already syncing with.
+/// `LiveKitCall::join` sees the same client Mages is already syncing with.
 ///
-/// The `matrix-sdk` here must be the same source `matrix-rust-rtc` pins. Two
-/// copies of the crate means two unrelated `Room` types, and `Call::join` takes
-/// the engine's. That is the one thing this crate cannot work around.
+/// The `matrix-sdk` here resolves to Mages' fork through this workspace's
+/// `[patch]` tables. Two copies of the crate would mean two unrelated `Room`
+/// types, and the engine's facade takes only its own.
 #[derive(Clone)]
 pub struct CallTarget {
     room: matrix_sdk::Room,
@@ -64,7 +64,7 @@ pub struct Livekit {
     /// inside `Runtime::block_on`, where `blocking_lock` **panics**, and its
     /// reads are synchronous on the `CallBackend` trait so they cannot await a
     /// lock either. Safe because the backend never leaves the actor's thread.
-    call: RefCell<Option<matrix_rtc_livekit::Call>>,
+    call: RefCell<Option<matrix_rtc_call_sdk::LiveKitCall>>,
     events: Option<broadcast::Receiver<CallEvent>>,
     tiles: Option<watch::Receiver<TileRoster>>,
 }
@@ -86,7 +86,7 @@ impl Livekit {
     /// precisely so `leave` can consume it. Every reader is short, non-blocking
     /// and not on a latency path, and nothing can re-enter while `f` runs — the
     /// actor awaits one backend call at a time.
-    fn with_call<R>(&self, f: impl FnOnce(&matrix_rtc_livekit::Call) -> R) -> Option<R> {
+    fn with_call<R>(&self, f: impl FnOnce(&matrix_rtc_call_sdk::LiveKitCall) -> R) -> Option<R> {
         self.call.borrow().as_ref().map(f)
     }
 
@@ -106,47 +106,54 @@ impl CallBackend for Livekit {
         };
         let room = target.room;
 
-        let mut options = matrix_rtc_livekit::CallOptions::default();
+        let mut options = matrix_rtc_call_sdk::LiveKitCallOptions::default();
         if let Some(slot) = request.slot_id.as_deref() {
             options.slot_id = slot.to_owned();
         }
+        // v0.5 discovers `/rtc/transports` itself and asks the **homeserver**'
+        // MSC4195 `get_token` endpoint for the SFU JWT through its SDK backend.
+        // An explicit URL is a deployment decision: it overrides discovery and
+        // is an SFU WebSocket URL (`url`), so the same CS-API token flow applies.
+        // Do not read `.well-known` here: overriding discovery with a stale
+        // entry would break a deployment that `/rtc/transports` serves fine.
         if let Some(url) = request.livekit_service_url_fallback.as_deref() {
-            options.livekit_service_url_fallback = Some(url.to_owned());
-        } else if let Some(url) = well_known_livekit_url(&room).await {
-            // Only when the host named none: an explicit URL is a deployment
-            // decision and wins over whatever `.well-known` happens to say.
-            // Without this, a homeserver whose `/rtc/transports` answers `200 {}`
-            // — the default when `matrix_rtc.transports` is unset — leaves the
-            // engine with nowhere to go, because it does not read `.well-known`
-            // itself.
-            options.livekit_service_url_fallback = Some(url);
+            options.livekit_transport = Some(LiveKitTransport::sfu(url));
         }
-        options.element_call_compat = match request.element_call_compat {
-            ElementCallCompat::Off => matrix_rtc_livekit::compat::ElementCallCompat::Off,
-            ElementCallCompat::StickyEvents => {
-                matrix_rtc_livekit::compat::ElementCallCompat::StickyEvents
-            }
-            ElementCallCompat::StateEvents => {
-                matrix_rtc_livekit::compat::ElementCallCompat::StateEvents
-            }
+        if request.element_call_compat == ElementCallCompat::StickyEvents {
+            tracing::warn!(
+                "StickyEvents compatibility is no longer an outbound dialect in matrix-rust-rtc v0.5; joining in the spec-current format"
+            );
+        }
+        options.format = match request.element_call_compat {
+            ElementCallCompat::Off | ElementCallCompat::StickyEvents => MembershipFormat::Msc,
+            ElementCallCompat::StateEvents => MembershipFormat::RoomState,
         };
         // Always set, so the policy is one value the host chose rather than
         // whatever the engine's default happens to be on this version.
         options.encryption_config = Some(EncryptionConfig {
-            require_cross_signed_sender: request.sender_verification
+            require_confirmed_sender: request.sender_verification
                 == SenderVerification::RequireCrossSigned,
             ..EncryptionConfig::default()
         });
-        // Only a start may ring. Joining quietly is what joining someone else's
-        // call means; `notify` on a join would summon the room a second time.
-        options.notify = (request.intent == CallIntent::StartCall && request.ring)
-            .then(matrix_rtc_core::NotifyConfig::ring);
+        // Only a start may ring or notify. Joining quietly is what joining
+        // someone else's call means; a notification on a join would summon the
+        // room a second time.
+        let calling = request.intent == CallIntent::StartCall;
+        options.kind = if room.is_dm() {
+            CallKind::Direct {
+                ring: (calling && request.ring).then(RingConfig::default),
+            }
+        } else {
+            CallKind::Group {
+                notify: (calling && request.ring).then(GroupNotify::default),
+            }
+        };
 
-        if request.intent == CallIntent::StartCall {
+        if calling {
             open_slot(&room, &options).await?;
         }
 
-        let engine = matrix_rtc_livekit::Call::join(&room, options)
+        let engine = matrix_rtc_call_sdk::LiveKitCall::join(&room, options)
             .await
             .map_err(classify)?;
 
@@ -183,6 +190,10 @@ impl CallBackend for Livekit {
             self.tiles = self.with_call(|call| call.engine().subscribe_tiles());
         }
         self.tiles.take()
+    }
+
+    fn take_status(&mut self) -> Option<watch::Receiver<CallStatus>> {
+        self.with_call(|call| call.subscribe_status())
     }
 
     fn participants(&self) -> Vec<Participant> {
@@ -253,7 +264,7 @@ impl CallBackend for Livekit {
 /// media keys — that costs one retry, the other way round costs the call.
 async fn open_slot(
     room: &matrix_sdk::Room,
-    options: &matrix_rtc_livekit::CallOptions,
+    options: &matrix_rtc_call_sdk::LiveKitCallOptions,
 ) -> Result<(), CallError> {
     // `EncryptionState` has no `PartialEq`, so match. `Unknown` counts as
     // encrypted on purpose: see above.
@@ -265,7 +276,7 @@ async fn open_slot(
         encryption_type: "m.per_member".to_owned(),
         extra: Default::default(),
     });
-    matrix_rtc_livekit::open_slot(
+    matrix_rtc_call_sdk::open_slot(
         &room.client(),
         room.room_id().as_str(),
         &options.slot_id,
@@ -276,24 +287,7 @@ async fn open_slot(
     .map_err(classify)
 }
 
-/// The LiveKit service URL the homeserver advertises in `.well-known`, if any.
-///
-/// Read only when the host configured no fallback. The engine's own discovery
-/// asks `/rtc/transports` and then falls back to `livekit_service_url_fallback`,
-/// and it does not read `.well-known` at all — so a deployment that publishes
-/// `org.matrix.msc4143.rtc_foci` and leaves `matrix_rtc.transports` unset (which
-/// Synapse answers with `200 {}`, not a 404) would otherwise be unreachable.
-async fn well_known_livekit_url(room: &matrix_sdk::Room) -> Option<String> {
-    let transports = room.client().well_known_rtc_transports().await.ok()?;
-    transports.into_iter().find_map(|transport| match transport {
-        matrix_sdk::ruma::api::client::rtc::RtcTransport::LiveKit(livekit) => {
-            Some(livekit.service_url)
-        }
-        _ => None,
-    })
-}
-
-fn classify(error: matrix_rtc_livekit::CallError) -> CallError {
+fn classify(error: matrix_rtc_call_sdk::LiveKitCallError) -> CallError {
     classify_text(&error.to_string())
 }
 

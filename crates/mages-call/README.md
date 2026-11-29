@@ -34,7 +34,7 @@ Verified by running it:
   the constraint mapping, the audio mixer, the error classifier and the actor's
   publication lifecycle (plus 9 renderer tests in `mages-call-repose`).
 - `cargo check --features matrixrtc` — the LiveKit adapter, against the real
-  `matrix-rust-rtc` v0.4.0-rc.1 source, libwebrtc and all.
+  `matrix-rust-rtc` v0.5.0 source, libwebrtc and all.
 - `cargo run -p call-lab` — the screen opens, the roster ranks, the pumps start.
 
 Not verified here, and each needs a real homeserver:
@@ -47,39 +47,22 @@ Not verified here, and each needs a real homeserver:
 
 ## The two things that will break first
 
-**1. `matrix-sdk` must resolve to the same source as `matrix-rust-rtc`'s.**
-`Call::join` takes a `matrix_sdk::Room`, and Rust has no notion of two
-compatible-but-distinct copies of a crate. `matrix-rust-rtc` pins
-`matrix-org/matrix-rust-sdk` at `c6ad52ecc09eaa36601f55effb0a48a533eb87dd`
-(0.19.1, edition 2024, `rust-version = 1.96`); Mages was on crates.io `0.19.0`,
-which carries neither. **Mages' `rust/Cargo.toml` has moved to that git rev**,
-with `rust-version` from `1.85` to `1.96`. Mages' checked-in toolchain is already
-1.98.0, so no toolchain download was needed.
+**1. `matrix-sdk` must resolve to the same source as the engine's.**
+`LiveKitCall::join` takes a `matrix_sdk::Room`, and Rust has no notion of two
+compatible-but-distinct copies of a crate. `mages-call` pins Mages' fork
+(`mlm-games/matrix-rust-sdk`, branch `media-metrics-redaction`, 0.20) and
+`[patch]`es the engine's upstream pins to the same source. A consuming workspace
+must use that fork and replicate the `[patch]` tables in its own root manifest —
+Cargo does not propagate a dependency's `[patch]`. The token itself is obtained
+through the host backend `livekit_token`, which sends the homeserver's MSC4195
+`/rtc/livekit/get_token` request with the SDK's own ruma types; no OpenID token
+or legacy `/sfu/get` exchange is involved in the spec-current flow.
 
-Mages' `Cargo.toml` also carries a commented-out `[patch.crates-io]` block pointing
-at the mlm-games fork. Those lines must stay commented: pointing a dependency's
-source at a fork while the engine pins upstream is how you get two `matrix-sdk`
-copies and a `Room` the engine will not accept. Nothing in Mages currently uses a
-fork-only API, so removing the possibility costs nothing.
-
-The three patches `matrix-rust-sdk` carries in its own `[patch]` table
-(`async-compat`, `const_panic`, `zxcvbn`) must be replicated in the **consuming**
-workspace's root, because Cargo does not propagate a dependency's `[patch]`. This
-workspace already does; see its `Cargo.toml`. Cargo prints
-`warning: patch … was not used in the crate graph` for any patch nothing in the
-current graph depends on — informational, not a build failure.
-
-The same migration is what turns membership on, and this is not obvious from
-either manifest. The membership bridge reads `room.sticky_events()`, which is fed
-only by sliding sync's `sticky_events` extension, and `matrix-sdk-ui`'s
-`room_list_service` requests that extension behind **`matrix-sdk-ui`'s own
-`unstable-msc4354` feature** — which crates.io `0.19.0` does not even have.
-`matrix-rtc-livekit`'s `matrix-sdk` feature enables it on the git rev
-(`matrix-sdk` → `matrix-sdk-ui`/`unstable-msc4354`), but features do not unify
-across two copies of a crate, so Mages' `SyncService` built on crates.io gets no
-extension and the roster stays empty while our own membership publishes
-correctly. After the rev swap it arrives for free; there is no separate line to
-add.
+The same dependency alignment is what turns sticky membership on: membership is
+a sticky event, fed by sliding sync's `sticky_events` extension, which
+`matrix-sdk-ui`'s `room_list_service` requests behind **`matrix-sdk-ui`'s own
+`unstable-msc4354` feature**. That is enabled on the fork; a second copy of the
+SDK would request no extension and leave the roster empty.
 
 **2. The `matrixrtc` feature pulls libwebrtc, so it cannot be the default.** It
 brings in `livekit` → `webrtc-sys` → a native C++ build, ~8–15 MB per ABI, and a
@@ -95,12 +78,11 @@ Four homeserver-side gates, in the order they fail:
    fallback unless the Element Call compat mode is chosen — and that mode also
    stops the media keys reaching spec-current peers. A homeserver without
    sticky support cannot host a call.
-2. **MSC4143 transport discovery.** `GET /rtc/transports` is tried first. Synapse
-   answers `200 {}` when `matrix_rtc.transports` is unset, which reads as "no
-   transport", so the engine needs a fallback. `.well-known`'s
-   `org.matrix.msc4143.rtc_foci` is read for one when the host does not name a
-   URL (`matrixrtc.rs`); `matrix-rust-rtc` itself does not look there.
-   `StartRequest::livekit_service_url_fallback` beats both.
+2. **MSC4143 transport discovery.** `GET /rtc/transports` is authoritative;
+   the engine obtains the SFU URL from it and asks the homeserver for the token.
+   Synapse answers `200 {}` when `matrix_rtc.transports` is unset, which reads
+   as "no transport". `StartRequest::livekit_service_url_fallback` is an SFU URL
+   that overrides discovery — it is not a legacy JWT-service URL.
 3. **Power level for `m.rtc.slot`**, default the room creator. Anyone else
    pressing "start call" gets `M_FORBIDDEN`, which the classifier reports as
    `Signalling`.
@@ -117,8 +99,8 @@ with a spec-current peer in another.
 | Field | Default | What it costs |
 |---|---|---|
 | `slot_id` | `m.call#ROOM` | — |
-| `livekit_service_url_fallback` | `None` → `.well-known` → transport endpoint | — |
-| `element_call_compat` | `Off` (spec-current only) | `StateEvents` matches Element Call's own `compatibility` default, `StickyEvents` its `matrix_2_0` mode; either makes Element Call see the call, and both send media keys as `io.element.call.encryption_keys` *instead of* `m.rtc.encryption_key` |
+| `livekit_service_url_fallback` | `None` → engine discovery via `/rtc/transports` | An explicit SFU WebSocket URL overrides discovery |
+| `element_call_compat` | `Off` (spec-current only) | `StateEvents` matches Element Call's older room-state dialect; `StickyEvents` is now a no-op — v0.5 no longer writes the 2025 sticky dialect and logs a warning |
 | `require_cross_signed_sender` | `true` (MSC4153) | `true` discards a key from a device that is not cross-signed: the roster and tiles render and the audio is silently undecryptable |
 
 The last one is the trap. It is an engine default with a real consequence — a
