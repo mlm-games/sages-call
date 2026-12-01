@@ -1,22 +1,22 @@
 [workspace]
 resolver = "3"
-members = ["crates/mages-call", "crates/mages-call-repose", "crates/mages-call-ffi", "crates/matrix-rtc-media", "crates/matrix-rtc-matrix-sdk", "examples/call-lab"]
+members = ["crates/sages-call", "crates/sages-call-repose", "crates/sages-call-ffi", "crates/matrix-rtc-media", "crates/matrix-rtc-matrix-sdk", "examples/call-lab"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "AGPL-3.0-or-later"
-repository = "https://github.com/mlm-games/Mages"
+repository = "https://github.com/mlm-games/sages"
 rust-version = "1.96"
 
 [workspace.dependencies]
-mages-call = { path = "crates/mages-call", version = "0.1.0" }
-mages-call-repose = { path = "crates/mages-call-repose", version = "0.1.0" }
+sages-call = { path = "crates/sages-call", version = "0.1.0" }
+sages-call-repose = { path = "crates/sages-call-repose", version = "0.1.0" }
 anyhow = "1"
 bytemuck = "1"
 
 # No `rt-multi-thread` at the workspace level: it is a `compile_error!` on
-# wasm32, and `mages-call` builds there. The crates that actually build a
+# wasm32, and `sages-call` builds there. The crates that actually build a
 # multi-thread runtime opt in themselves.
 tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
 futures-util = "0.3"
@@ -31,7 +31,7 @@ matrix-rtc-call-sdk = { git = "https://github.com/element-hq/matrix-rust-rtc", t
 matrix-rtc-livekit = { git = "https://github.com/element-hq/matrix-rust-rtc", tag = "v0.5.0" }
 # The engine's `LiveKitCall::join` takes a `matrix_sdk::Room`. Every crate in the
 # graph must therefore resolve matrix-sdk to the same source. matrix-rust-rtc
-# pins upstream main; the [patch] below redirects it to Mages' fork, which is
+# pins upstream main; the [patch] below redirects it to Sages' fork, which is
 # where the 0.20 SDK and the MSC4195 LiveKit token endpoints live.
 matrix-sdk = { git = "https://github.com/mlm-games/matrix-rust-sdk", branch = "media-metrics-redaction", default-features = false, features = [
     "e2e-encryption",

@@ -1,4 +1,4 @@
-//! Host-side media: what Mages hands *into* a call.
+//! Host-side media: what Sages hands *into* a call.
 //!
 //! Capture is deliberately not this crate's job. Android needs CameraX
 //! `YUV_420_888` packing and `AudioRecord`; desktop needs `cpal` or a

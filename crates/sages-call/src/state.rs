@@ -1,6 +1,6 @@
 //! Call state as the UI renders it.
 //!
-//! Everything here is Mages-owned on purpose: `TileId`, `TileKind`,
+//! Everything here is Sages-owned on purpose: `TileId`, `TileKind`,
 //! `Participant` and the snapshot types are ours, and `media.rs` is the only
 //! place that converts them to and from `matrix_rtc_media`'s equivalents. That
 //! containment is what lets the whole crate compile — and be tested — without
@@ -245,7 +245,7 @@ pub enum Severity {
     Fatal,
 }
 
-/// Why something is wrong, in terms a Mages "Call diagnostics" panel can
+/// Why something is wrong, in terms a Sages "Call diagnostics" panel can
 /// act on. These map to the ways MatrixRTC actually fails in the field, and
 /// they are deliberately more specific than the engine's error strings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

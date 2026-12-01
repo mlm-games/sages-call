@@ -1,13 +1,13 @@
-//! Mages' native call component: call state, media routing, and the host shims
+//! Sages' native call component: call state, media routing, and the host shims
 //! that keep a MatrixRTC call alive.
 //!
 //! Four layers, and the boundaries are the point:
 //!
-//! * [`state`], [`frame`], [`capture`], [`media`] — Mages-owned types and the
+//! * [`state`], [`frame`], [`capture`], [`media`] — Sages-owned types and the
 //!   conversions to and from `matrix_rtc_media`. Pure Rust: no SDK, no
 //!   libwebrtc, buildable for wasm, and unit-testable on its own.
 //! * [`actor`] — one owned call, on its own thread, driven by a `LocalSet` over
-//!   Mages' existing runtime. Everything else talks to it through channels.
+//!   Sages' existing runtime. Everything else talks to it through channels.
 //! * [`backend`] — the internal seam over a media engine. [`matrixrtc`] is the
 //!   real MSC4195 transport; [`fake`] is colour bars and a local roster.
 //!
@@ -17,7 +17,7 @@
 //!
 //! The engine's SDK is a pinned `matrix-rust-sdk` git revision, not crates.io.
 //! A consuming workspace must resolve `matrix-sdk` to that same source — see the
-//! workspace `Cargo.toml` — or `Call::join` will not accept Mages' `Room`.
+//! workspace `Cargo.toml` — or `Call::join` will not accept Sages' `Room`.
 
 pub mod actor;
 pub mod backend;
@@ -73,9 +73,9 @@ pub use ffi::{
     FfiElementCallCompat, FfiRedraw, ForeignAudioSink, install, is_installed,
 };
 
-/// Open a real MatrixRTC call in a Mages room, and start it.
+/// Open a real MatrixRTC call in a Sages room, and start it.
 ///
-/// `rt` must be the runtime Mages already runs its sync on — see the note on
+/// `rt` must be the runtime Sages already runs its sync on — see the note on
 /// [`actor::spawn`]. `intent` decides whether a slot is opened and whether the
 /// room is rung; a join must do neither.
 #[cfg(feature = "matrixrtc")]

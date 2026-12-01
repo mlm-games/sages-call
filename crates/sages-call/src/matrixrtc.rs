@@ -38,9 +38,9 @@ pub const SCREEN_HEIGHT: u32 = 1080;
 
 /// The room a call happens in. A clone of the SDK's `Room`, which is itself a
 /// handle onto the live `Client` — so holding one does not pin a session, and
-/// `LiveKitCall::join` sees the same client Mages is already syncing with.
+/// `LiveKitCall::join` sees the same client Sages is already syncing with.
 ///
-/// The `matrix-sdk` here resolves to Mages' fork through this workspace's
+/// The `matrix-sdk` here resolves to Sages' fork through this workspace's
 /// `[patch]` tables. Two copies of the crate would mean two unrelated `Room`
 /// types, and the engine's facade takes only its own.
 #[derive(Clone)]

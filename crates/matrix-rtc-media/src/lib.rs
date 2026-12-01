@@ -2,7 +2,7 @@
 //!
 //! matrix-rust-rtc v0.5 split `matrix-rtc-media` into `matrix-rtc-transport`
 //! (frames, tracks, constraints) and `matrix-rtc-call-sdk` (participants, events,
-//! tiles). Mages' actor, fake backend and UI conversions are written against
+//! tiles). Sages' actor, fake backend and UI conversions are written against
 //! the old single crate, so this shim keeps those call sites readable while the
 //! engine underneath uses the v0.5 host backend and the SDK's direct LiveKit
 //! token endpoint.

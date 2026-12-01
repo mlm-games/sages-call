@@ -1,4 +1,4 @@
-//! Conversions between Mages' own state types and `matrix_rtc_media`'s.
+//! Conversions between Sages' own state types and `matrix_rtc_media`'s.
 //!
 //! This module is the only place that knows both vocabularies. Keeping the
 //! conversion here — rather than spreading engine types through the app — is

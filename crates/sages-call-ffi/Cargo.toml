@@ -1,5 +1,5 @@
 [package]
-name = "mages-call-ffi"
+name = "sages-call-ffi"
 description = "A standalone cdylib over the call's UniFFI surface"
 version.workspace = true
 edition.workspace = true
@@ -12,4 +12,4 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-mages-call = { workspace = true, features = ["ffi"] }
+sages-call = { workspace = true, features = ["ffi"] }

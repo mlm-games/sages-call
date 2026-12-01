@@ -6,7 +6,7 @@
 //! that letterboxes a screen share, or a hint that asks for 0x0, looks like a
 //! network problem rather than a maths one.
 
-use mages_call_repose::render_hint;
+use sages_call_repose::render_hint;
 use repose_core::Rect;
 
 fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
@@ -19,7 +19,7 @@ fn a_wide_video_in_a_square_tile_letterboxes() {
     // rather than having the top of somebody's head cropped off.
     let tile = rect(0.0, 0.0, 400.0, 400.0);
     let video = rect(0.0, 0.0, 640.0, 480.0);
-    let fitted = mages_call_repose::fit(video, tile, false);
+    let fitted = sages_call_repose::fit(video, tile, false);
 
     assert_eq!(fitted.w, tile.w, "the video fills the tile's width");
     assert!(fitted.h < tile.h, "and is shorter than the tile");
@@ -38,7 +38,7 @@ fn a_wide_video_in_a_square_tile_letterboxes() {
 fn a_tall_video_in_a_wide_tile_pillboxes() {
     let tile = rect(0.0, 0.0, 800.0, 400.0);
     let video = rect(0.0, 0.0, 480.0, 640.0);
-    let fitted = mages_call_repose::fit(video, tile, false);
+    let fitted = sages_call_repose::fit(video, tile, false);
 
     assert_eq!(fitted.h, tile.h, "the video fills the tile's height");
     assert!(fitted.w < tile.w);
@@ -52,7 +52,7 @@ fn a_share_fills_its_tile() {
     // of the tile and makes a shared window unreadable.
     let tile = rect(0.0, 0.0, 400.0, 400.0);
     let video = rect(0.0, 0.0, 1920.0, 1080.0);
-    let filled = mages_call_repose::fit(video, tile, true);
+    let filled = sages_call_repose::fit(video, tile, true);
 
     assert!(filled.w >= tile.w, "a cover overflows the tile's width");
     assert_eq!(filled.h, tile.h);
@@ -78,7 +78,7 @@ fn a_fit_never_leaves_its_tile() {
         (1000.0, 1.0),
         (321.0, 241.0),
     ] {
-        let fitted = mages_call_repose::fit(rect(0.0, 0.0, w, h), tile, false);
+        let fitted = sages_call_repose::fit(rect(0.0, 0.0, w, h), tile, false);
         assert!(
             fitted.x >= tile.x - 0.01 && fitted.y >= tile.y - 0.01,
             "{w}x{h} escaped the top-left"
@@ -97,7 +97,7 @@ fn an_unmeasured_tile_is_the_tile_itself() {
     // divide-by-zero NaN rect, which propagates into the scissor and blanks the
     // whole tile.
     let tile = rect(5.0, 6.0, 100.0, 50.0);
-    let fitted = mages_call_repose::fit(rect(0.0, 0.0, 0.0, 0.0), tile, false);
+    let fitted = sages_call_repose::fit(rect(0.0, 0.0, 0.0, 0.0), tile, false);
     assert_eq!(fitted, tile);
 }
 
@@ -138,12 +138,12 @@ fn a_bandwidth_saver_hint_is_still_enabled() {
 fn a_tile_keeps_its_colour_across_recomposition() {
     // The placeholder must be stable per member, or a tile changes colour every
     // time the state updates and the grid looks like it is flickering.
-    let first = mages_call_repose::placeholder_colour("!abc:example.org");
+    let first = sages_call_repose::placeholder_colour("!abc:example.org");
     for _ in 0..8 {
-        assert_eq!(mages_call_repose::placeholder_colour("!abc:example.org"), first);
+        assert_eq!(sages_call_repose::placeholder_colour("!abc:example.org"), first);
     }
     assert_ne!(
-        mages_call_repose::placeholder_colour("!other:example.org"),
+        sages_call_repose::placeholder_colour("!other:example.org"),
         first,
         "different members get different placeholders, so a mis-keyed tile is visible"
     );

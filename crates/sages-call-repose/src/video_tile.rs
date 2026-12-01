@@ -21,7 +21,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use mages_call::frame::{FrameSlot, PixelFormat, Rotation, VideoFrame};
+use sages_call::frame::{FrameSlot, PixelFormat, Rotation, VideoFrame};
 use repose_core::{Color, PaintCallbackInfo, Rect};
 use repose_render_wgpu::{
     Callback, CallbackRenderPass, CallbackResources, ScreenDescriptor, WgpuCallback,
@@ -59,18 +59,18 @@ pub struct VideoTileCallback {
 /// to guess the scale.
 #[derive(Clone)]
 pub struct Report {
-    handle: mages_call::CallHandle,
-    tile: mages_call::TileId,
+    handle: sages_call::CallHandle,
+    tile: sages_call::TileId,
     low_bandwidth: bool,
     /// The last hint sent, so a tile that has not been resized does not spam the
     /// channel once per frame.
-    last: Arc<Mutex<Option<mages_call::RenderHint>>>,
+    last: Arc<Mutex<Option<sages_call::RenderHint>>>,
 }
 
 impl Report {
     pub fn new(
-        handle: mages_call::CallHandle,
-        tile: mages_call::TileId,
+        handle: sages_call::CallHandle,
+        tile: sages_call::TileId,
         low_bandwidth: bool,
     ) -> Self {
         Self {
@@ -108,7 +108,7 @@ impl VideoTileCallback {
         Self {
             slot,
             shared: Arc::new(Mutex::new(Shared::default())),
-            resource_key: format!("mages-call.tile.{member_id}"),
+            resource_key: format!("sages-call.tile.{member_id}"),
             report,
         }
     }
@@ -133,7 +133,7 @@ impl WgpuCallback for VideoTileCallback {
         if shared.layout.is_none() {
             shared.layout = Some(device.create_bind_group_layout(
                 &wgpu::BindGroupLayoutDescriptor {
-                    label: Some("mages-call.tile.layout"),
+                    label: Some("sages-call.tile.layout"),
                     entries: &[
                         binding(
                             0,
@@ -181,7 +181,7 @@ impl WgpuCallback for VideoTileCallback {
         }
         if shared.sampler.is_none() {
             shared.sampler = Some(device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("mages-call.tile.sampler"),
+                label: Some("sages-call.tile.sampler"),
                 // Linear, because a video tile is almost always displayed at a
                 // different size than it was captured, and nearest-neighbour on a
                 // downscaled 720p tile looks like a mosaic.
@@ -193,15 +193,15 @@ impl WgpuCallback for VideoTileCallback {
         }
         if shared.pipeline.is_none() {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("mages-call.tile.shader"),
+                label: Some("sages-call.tile.shader"),
                 source: wgpu::ShaderSource::Wgsl(SHADER.into()),
             });
             shared.pipeline = Some(device.create_render_pipeline(
                 &wgpu::RenderPipelineDescriptor {
-                    label: Some("mages-call.tile.pipeline"),
+                    label: Some("sages-call.tile.pipeline"),
                     layout: Some(
                         &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                            label: Some("mages-call.tile.pipeline-layout"),
+                            label: Some("sages-call.tile.pipeline-layout"),
                             bind_group_layouts: &[Some(
                                 shared.layout.as_ref().expect("created above"),
                             )],
@@ -369,18 +369,18 @@ fn create_planes(
             view_formats: &[],
         })
     };
-    let y = make("mages-call.tile.y", frame.width, frame.height);
-    let u = make("mages-call.tile.u", cw, ch);
-    let v = make("mages-call.tile.v", cw, ch);
+    let y = make("sages-call.tile.y", frame.width, frame.height);
+    let u = make("sages-call.tile.u", cw, ch);
+    let v = make("sages-call.tile.v", cw, ch);
     let uniform = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("mages-call.tile.uniform"),
+        label: Some("sages-call.tile.uniform"),
         size: 16,
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
     let view = |texture: &wgpu::Texture| texture.create_view(&Default::default());
     let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("mages-call.tile.bind-group"),
+        label: Some("sages-call.tile.bind-group"),
         layout,
         entries: &[
             wgpu::BindGroupEntry {
@@ -514,13 +514,13 @@ pub fn preview_tile(
 
 /// Where a member's video is going, as the media engine wants it: physical pixels,
 /// never dp.
-pub fn render_hint(viewport: Rect, low_bandwidth: bool) -> mages_call::RenderHint {
+pub fn render_hint(viewport: Rect, low_bandwidth: bool) -> sages_call::RenderHint {
     if viewport.w <= 0.0 || viewport.h <= 0.0 {
         // A tile that has not been measured yet. Ask for nothing rather than a
         // zero-sized layer.
-        return mages_call::RenderHint::HIDDEN;
+        return sages_call::RenderHint::HIDDEN;
     }
-    mages_call::RenderHint {
+    sages_call::RenderHint {
         visible: true,
         width_px: viewport.w as u32,
         height_px: viewport.h as u32,

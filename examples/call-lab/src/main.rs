@@ -1,4 +1,4 @@
-//! `call-lab`: the Mages call screen with no server, no SFU and no C++ toolchain.
+//! `call-lab`: the Sages call screen with no server, no SFU and no C++ toolchain.
 //!
 //! This is milestone 0, and its job is to make every renderer question
 //! answerable without a homeserver: is the I420 upload right, does the generation
@@ -12,12 +12,12 @@
 
 use std::sync::Arc;
 
-use mages_call::{FakeConfig, NullAudioSink};
+use sages_call::{FakeConfig, NullAudioSink};
 
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
-            std::env::var("RUST_LOG").unwrap_or_else(|_| "mages_call=debug".to_owned()),
+            std::env::var("RUST_LOG").unwrap_or_else(|_| "sages_call=debug".to_owned()),
         )
         .init();
 
@@ -27,10 +27,10 @@ fn main() -> anyhow::Result<()> {
         .build()?;
 
     let handle = runtime.block_on(open())?;
-    mages_call_repose::run_desktop(handle)
+    sages_call_repose::run_desktop(handle)
 }
 
-async fn open() -> anyhow::Result<mages_call::CallHandle> {
+async fn open() -> anyhow::Result<sages_call::CallHandle> {
     let runtime = tokio::runtime::Handle::current();
     let config = FakeConfig {
         members: 4,
@@ -43,7 +43,7 @@ async fn open() -> anyhow::Result<mages_call::CallHandle> {
         publish_camera: true,
     };
     let sink = Arc::new(NullAudioSink::default());
-    let handle = mages_call::open_fake_call(runtime, config, sink).await?;
+    let handle = sages_call::open_fake_call(runtime, config, sink).await?;
     report_lifecycle(handle.clone());
     Ok(handle)
 }
@@ -53,10 +53,10 @@ async fn open() -> anyhow::Result<mages_call::CallHandle> {
 ///
 /// A real host reports this from its lifecycle callbacks; toggling it here would
 /// be how you watch a tile's simulcast layer drop when the window is hidden.
-fn report_lifecycle(handle: mages_call::CallHandle) {
+fn report_lifecycle(handle: sages_call::CallHandle) {
     let runtime = tokio::runtime::Handle::current();
     runtime.spawn(async move {
-        handle.set_lifecycle(mages_call::SessionLifecycle {
+        handle.set_lifecycle(sages_call::SessionLifecycle {
             foreground_service: true,
             app_in_foreground: true,
             screen_off: false,

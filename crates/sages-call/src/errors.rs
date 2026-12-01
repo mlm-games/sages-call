@@ -1,4 +1,4 @@
-//! What can go wrong, in terms a Mages UI can act on.
+//! What can go wrong, in terms a Sages UI can act on.
 
 use crate::state::{ConnectionState, Diagnostic, DiagnosticKind, Severity};
 

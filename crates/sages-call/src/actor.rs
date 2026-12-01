@@ -8,7 +8,7 @@
 //!
 //! Neither composes with an `Arc<Call>` behind a `watch` channel. So the call
 //! lives on a dedicated thread — an OS thread natively, a Web Worker on the
-//! web — driving a `LocalSet` over Mages' own runtime, and everything else
+//! web — driving a `LocalSet` over Sages' own runtime, and everything else
 //! reaches it through channels.
 //!
 //! The actor owns, deliberately:
@@ -293,7 +293,7 @@ fn stopped() -> CallError {
 
 /// Spawn the actor on its own thread.
 ///
-/// `rt` is Mages' existing runtime. The actor does **not** build a second one:
+/// `rt` is Sages' existing runtime. The actor does **not** build a second one:
 /// the call borrows the room's `Client`, and two reactors would give the SDK two
 /// independent timer contexts.
 ///
@@ -311,7 +311,7 @@ pub fn spawn(rt: tokio::runtime::Handle, sink: Arc<dyn AudioSink>) -> CallHandle
     let actor_slots = slots.clone();
     let actor_state = state_rx.clone();
     thread::Builder::new()
-        .name("mages-call".into())
+        .name("sages-call".into())
         .spawn(move || {
             let actor = Actor {
                 state_tx,
@@ -336,7 +336,7 @@ pub fn spawn(rt: tokio::runtime::Handle, sink: Arc<dyn AudioSink>) -> CallHandle
             let local = tokio::task::LocalSet::new();
             rt.block_on(local.run_until(actor.run(rx)));
         })
-        .expect("spawn the mages-call actor thread");
+        .expect("spawn the sages-call actor thread");
 
     CallHandle {
         commands,

@@ -1,7 +1,7 @@
 //! Material Symbols codepoints used by the call UI.
 //!
-//! Mages already ships the font that contains these glyphs; declaring the
-//! codepoints here keeps mages-call independent of the Mages app's symbol
+//! Sages already ships the font that contains these glyphs; declaring the
+//! codepoints here keeps sages-call independent of the Sages app's symbol
 //! table while rendering identical icons.
 
 use repose_material::Symbol;

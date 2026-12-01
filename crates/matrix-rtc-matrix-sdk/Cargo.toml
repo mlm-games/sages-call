@@ -4,7 +4,7 @@ version = "0.5.0"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 publish = false
-description = "The matrix-rust-sdk implementation of the MatrixRTC core's MatrixBackend, adapted to Mages' 0.20 fork."
+description = "The matrix-rust-sdk implementation of the MatrixRTC core's MatrixBackend, adapted to Sages' 0.20 fork."
 
 [lib]
 crate-type = ["rlib"]

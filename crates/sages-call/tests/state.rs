@@ -5,10 +5,10 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use mages_call::frame::{FrameSlot, PixelFormat, Plane, Rotation, VideoFrame};
-use mages_call::media;
-use mages_call::state::{ConnectionState, RenderHint, SessionLifecycle, TileId, TileKind};
-use mages_call::{CallError, Tile};
+use sages_call::frame::{FrameSlot, PixelFormat, Plane, Rotation, VideoFrame};
+use sages_call::media;
+use sages_call::state::{ConnectionState, RenderHint, SessionLifecycle, TileId, TileKind};
+use sages_call::{CallError, Tile};
 use matrix_rtc_media::{
     MediaStreamKind, Participant, StreamState, TileKind as RtcTileKind, TileRef, TileRoster,
 };
@@ -212,7 +212,7 @@ fn snapshot_marks_the_local_membership_and_reports_its_streams() {
         &participants,
         &Default::default(),
         &[],
-        mages_call::LocalMediaState::default(),
+        sages_call::LocalMediaState::default(),
         Vec::new(),
     );
 
@@ -239,7 +239,7 @@ fn snapshot_reports_no_video_when_the_stream_is_muted() {
         &participants,
         &Default::default(),
         &[],
-        mages_call::LocalMediaState::default(),
+        sages_call::LocalMediaState::default(),
         Vec::new(),
     );
 
@@ -316,7 +316,7 @@ fn backgrounding_wins_over_an_on_screen_hint() {
     };
     assert!(!lifecycle.wants_video());
 
-    let constraints = mages_call::backend::constraint_for(RenderHint::visible(1280, 720), &lifecycle);
+    let constraints = sages_call::backend::constraint_for(RenderHint::visible(1280, 720), &lifecycle);
     assert!(!constraints.visible);
     assert!(constraints.enabled);
 }
@@ -554,9 +554,9 @@ fn a_missing_transport_is_fatal_and_says_so() {
     let diagnostic = CallError::TransportUnavailable.diagnostic();
     assert_eq!(
         diagnostic.kind,
-        mages_call::DiagnosticKind::TransportUnavailable
+        sages_call::DiagnosticKind::TransportUnavailable
     );
-    assert_eq!(diagnostic.severity, mages_call::state::Severity::Fatal);
+    assert_eq!(diagnostic.severity, sages_call::state::Severity::Fatal);
     assert!(diagnostic.message.contains("transport"));
 }
 
@@ -571,8 +571,8 @@ fn a_missing_encryption_key_is_a_warning_about_that_member() {
     )
     .expect("a failure is worth reporting");
 
-    assert_eq!(note.kind, mages_call::DiagnosticKind::Encryption);
-    assert_eq!(note.severity, mages_call::state::Severity::Warning);
+    assert_eq!(note.kind, sages_call::DiagnosticKind::Encryption);
+    assert_eq!(note.severity, sages_call::state::Severity::Warning);
     assert_eq!(note.member_id.as_deref(), Some("!m:example.org"));
     assert!(note.message.contains("no media key"));
 }
@@ -684,8 +684,8 @@ fn solid(width: u32, height: u32, value: u8) -> VideoFrame {
 #[cfg(feature = "fake")]
 #[test]
 fn the_fake_backend_produces_a_ranked_roster_with_frames() {
-    use mages_call::fake::{FakeBackend, FakeConfig};
-    use mages_call::{CallBackend, ConnectRequest};
+    use sages_call::fake::{FakeBackend, FakeConfig};
+    use sages_call::{CallBackend, ConnectRequest};
 
     let mut backend = FakeBackend::new(FakeConfig {
         members: 3,
@@ -693,12 +693,12 @@ fn the_fake_backend_produces_a_ranked_roster_with_frames() {
         ..FakeConfig::default()
     });
     let request = ConnectRequest {
-        intent: mages_call::CallIntent::JoinExisting,
+        intent: sages_call::CallIntent::JoinExisting,
         slot_id: None,
         ring: false,
         livekit_service_url_fallback: None,
-        element_call_compat: mages_call::ElementCallCompat::default(),
-        sender_verification: mages_call::SenderVerification::default(),
+        element_call_compat: sages_call::ElementCallCompat::default(),
+        sender_verification: sages_call::SenderVerification::default(),
     };
 
     // `connect` and the roster reads are synchronous on the trait, so this test
@@ -739,8 +739,8 @@ fn the_fake_backend_produces_a_ranked_roster_with_frames() {
 #[cfg(feature = "fake")]
 #[test]
 fn the_fake_never_gives_our_own_membership_a_slot_in_the_roster() {
-    use mages_call::fake::{FakeBackend, FakeConfig};
-    use mages_call::CallBackend;
+    use sages_call::fake::{FakeBackend, FakeConfig};
+    use sages_call::CallBackend;
 
     let backend = FakeBackend::new(FakeConfig::default());
     let tiles = backend.tiles();
@@ -758,7 +758,7 @@ fn the_fake_never_gives_our_own_membership_a_slot_in_the_roster() {
 #[cfg(feature = "fake")]
 #[test]
 fn fake_colour_bars_convert_to_a_valid_frame() {
-    use mages_call::fake::{colour_bar_frame, colour_bars};
+    use sages_call::fake::{colour_bar_frame, colour_bars};
 
     let engine = colour_bars(64, 36, 100, 3);
     assert_eq!(engine.buffer.width, 64);
@@ -780,9 +780,9 @@ fn a_shared_registry_returns_one_slot_per_tile() {
         .expect("runtime");
     let tile = TileId::new("!m:example.org", TileKind::Person);
 
-    let first = runtime.block_on(mages_call::backend::slot_for(&registry, &tile));
+    let first = runtime.block_on(sages_call::backend::slot_for(&registry, &tile));
     first.publish(solid(4, 4, 9));
-    let second = runtime.block_on(mages_call::backend::slot_for(&registry, &tile));
+    let second = runtime.block_on(sages_call::backend::slot_for(&registry, &tile));
 
     assert_eq!(first.generation(), second.generation());
     assert_eq!(
@@ -796,7 +796,7 @@ fn a_shared_registry_returns_one_slot_per_tile() {
 /// still audible. This is the bug a tile-keyed implementation has.
 #[test]
 fn an_audio_only_participant_still_gets_an_audio_pump() {
-    use mages_call::backend::wanted_streams;
+    use sages_call::backend::wanted_streams;
 
     let quiet = member("!quiet:example.org", false, vec![microphone(false)]);
     let participants = vec![quiet];
@@ -808,7 +808,7 @@ fn an_audio_only_participant_still_gets_an_audio_pump() {
         &participants,
         &Default::default(),
         &[],
-        mages_call::LocalMediaState::default(),
+        sages_call::LocalMediaState::default(),
         Vec::new(),
     );
 
@@ -839,7 +839,7 @@ fn an_audio_only_participant_still_gets_an_audio_pump() {
 /// not stop the other.
 #[test]
 fn a_camera_and_a_share_get_independent_pumps() {
-    use mages_call::backend::wanted_streams;
+    use sages_call::backend::wanted_streams;
 
     let sharer = member(
         "!sharer:example.org",
@@ -855,7 +855,7 @@ fn a_camera_and_a_share_get_independent_pumps() {
         &participants,
         &Default::default(),
         &[],
-        mages_call::LocalMediaState::default(),
+        sages_call::LocalMediaState::default(),
         Vec::new(),
     );
 
@@ -876,7 +876,7 @@ fn a_camera_and_a_share_get_independent_pumps() {
 /// and a subscription for it would be an error.
 #[test]
 fn our_own_streams_never_get_a_pump() {
-    use mages_call::backend::wanted_streams;
+    use sages_call::backend::wanted_streams;
 
     let us = member("!us:example.org", true, vec![camera(false), microphone(false)]);
     let them = member("!them:example.org", false, vec![camera(false)]);
@@ -889,7 +889,7 @@ fn our_own_streams_never_get_a_pump() {
         &participants,
         &Default::default(),
         &[],
-        mages_call::LocalMediaState::default(),
+        sages_call::LocalMediaState::default(),
         Vec::new(),
     );
 
@@ -904,7 +904,7 @@ fn our_own_streams_never_get_a_pump() {
 /// roster's "camera on, muted" state is distinguishable from "camera off".
 #[test]
 fn a_muted_stream_is_still_worth_a_pump() {
-    use mages_call::backend::wanted_streams;
+    use sages_call::backend::wanted_streams;
 
     let them = member("!them:example.org", false, vec![camera(true)]);
     let participants = vec![them];
@@ -916,7 +916,7 @@ fn a_muted_stream_is_still_worth_a_pump() {
         &participants,
         &Default::default(),
         &[],
-        mages_call::LocalMediaState::default(),
+        sages_call::LocalMediaState::default(),
         Vec::new(),
     );
 
@@ -933,7 +933,7 @@ fn a_muted_stream_is_still_worth_a_pump() {
 /// not accumulate pumps.
 #[test]
 fn a_data_only_member_gets_no_pumps() {
-    use mages_call::backend::wanted_streams;
+    use sages_call::backend::wanted_streams;
 
     let them = member(
         "!them:example.org",
@@ -952,7 +952,7 @@ fn a_data_only_member_gets_no_pumps() {
         &participants,
         &Default::default(),
         &[],
-        mages_call::LocalMediaState::default(),
+        sages_call::LocalMediaState::default(),
         Vec::new(),
     );
 

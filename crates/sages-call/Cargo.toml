@@ -1,6 +1,6 @@
 [package]
-name = "mages-call"
-description = "Mages-native MatrixRTC call state, media routing and capture ingress"
+name = "sages-call"
+description = "Sages-native MatrixRTC call state, media routing and capture ingress"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -54,7 +54,7 @@ matrix-rtc-livekit = { workspace = true, optional = true }
 
 matrix-sdk = { workspace = true, optional = true }
 
-# Version-locked to Mages' own `uniffi`. Two major versions of the derive in one
+# Version-locked to Sages' own `uniffi`. Two major versions of the derive in one
 # dependency graph produce types that will not link.
 uniffi = { version = "0.32", optional = true }
 

@@ -609,7 +609,7 @@ impl FfiCallConfig {
 
 /// State changes, pushed rather than polled.
 ///
-/// The observer runs on Mages' runtime and never on a UI thread, so a host must
+/// The observer runs on Sages' runtime and never on a UI thread, so a host must
 /// hand the value to its own dispatcher rather than mutating Compose state inline.
 #[uniffi::export(with_foreign)]
 pub trait FfiCallObserver: Send + Sync {
@@ -678,15 +678,15 @@ impl crate::capture::AudioSink for ForeignAudioSink {
 
 /// How to turn a room ID into a joined call.
 ///
-/// Implemented by Mages, not here. Mages owns the `Client`, the `SyncService` and
-/// the account registry, and none of that crosses a UniFFI boundary — so Mages
+/// Implemented by Sages, not here. Sages owns the `Client`, the `SyncService` and
+/// the account registry, and none of that crosses a UniFFI boundary — so Sages
 /// installs a factory once at startup and this crate never learns what a
 /// `matrix_sdk::Room` is.
 ///
 /// A factory rather than a constructor argument, because a UniFFI object must be
 /// constructible from the host and the host cannot hand Rust an SDK room.
 pub trait CallFactory: Send + Sync + 'static {
-    /// Open a call in `room_id`, on Mages' own runtime, playing into `sink`.
+    /// Open a call in `room_id`, on Sages' own runtime, playing into `sink`.
     /// The implementation already holds that runtime; nothing crosses.
     ///
     /// `request` carries what the host decided about this join — slot, SFU
@@ -704,7 +704,7 @@ pub trait CallFactory: Send + Sync + 'static {
 static FACTORY: std::sync::OnceLock<Arc<dyn CallFactory>> = std::sync::OnceLock::new();
 static RUNTIME: std::sync::OnceLock<tokio::runtime::Handle> = std::sync::OnceLock::new();
 
-/// Install Mages' factory and runtime. Called once, from Mages' own startup,
+/// Install Sages' factory and runtime. Called once, from Sages' own startup,
 /// before any host code touches a call.
 ///
 /// Both are install-once. Silently replacing either would leave the first call's

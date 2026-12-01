@@ -1,6 +1,6 @@
 [package]
 name = "call-lab"
-description = "A Mages call screen with fake participants and I420 colour bars"
+description = "A Sages call screen with fake participants and I420 colour bars"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
@@ -8,8 +8,8 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
-mages-call = { workspace = true, features = ["fake"] }
-mages-call-repose = { workspace = true }
+sages-call = { workspace = true, features = ["fake"] }
+sages-call-repose = { workspace = true }
 anyhow = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 tracing = { workspace = true }

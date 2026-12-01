@@ -16,8 +16,8 @@ use std::sync::{Arc, Mutex};
 
 use crate::devices;
 use crate::qr;
-use mages_call::state::Severity;
-use mages_call::{
+use sages_call::state::Severity;
+use sages_call::{
     CallHandle, CallState, ConnectionState, Diagnostic, DiagnosticKind, Tile, TileId,
 };
 use repose_core::animation::{AnimationSpec, Easing};
@@ -81,14 +81,14 @@ pub fn call_screen_avatar_only(handle: CallHandle) -> View {
 }
 
 /// A call screen with a floating tile for a locally captured camera slot.
-pub fn call_screen_with_local_preview(handle: CallHandle, slot: Rc<mages_call::FrameSlot>) -> View {
+pub fn call_screen_with_local_preview(handle: CallHandle, slot: Rc<sages_call::FrameSlot>) -> View {
     call_screen_inner(handle, false, Some(slot))
 }
 
 fn call_screen_inner(
     handle: CallHandle,
     show_video: bool,
-    local_slot: Option<Rc<mages_call::FrameSlot>>,
+    local_slot: Option<Rc<sages_call::FrameSlot>>,
 ) -> View {
     let seed = handle.clone();
     let shared: Arc<Mutex<CallState>> = (*remember(move || {
@@ -127,7 +127,7 @@ fn call_screen_inner(
 fn spawn_bridge(handle: CallHandle, shared: Arc<Mutex<CallState>>) {
     let mut receiver = handle.subscribe();
     std::thread::Builder::new()
-        .name("mages-call-ui".into())
+        .name("sages-call-ui".into())
         .spawn(move || {
             loop {
                 match receiver.has_changed() {
@@ -141,7 +141,7 @@ fn spawn_bridge(handle: CallHandle, shared: Arc<Mutex<CallState>>) {
                 }
             }
         })
-        .expect("spawn the mages-call state bridge");
+        .expect("spawn the sages-call state bridge");
 }
 
 fn shell(children: Vec<View>) -> View {
@@ -220,7 +220,7 @@ fn in_call(
     state: &CallState,
     ui: Signal<CallUi>,
     show_video: bool,
-    local_slot: Option<Rc<mages_call::FrameSlot>>,
+    local_slot: Option<Rc<sages_call::FrameSlot>>,
 ) -> View {
     let mut layers = Vec::new();
     layers.push(shell(vec![
@@ -431,7 +431,7 @@ fn video_tile(
     .with_children(vec![])
 }
 
-fn tile_slot(handle: CallHandle, tile: TileId) -> Rc<mages_call::FrameSlot> {
+fn tile_slot(handle: CallHandle, tile: TileId) -> Rc<sages_call::FrameSlot> {
     remember(move || {
         let handle = handle.clone();
         let tile = tile.clone();
@@ -798,7 +798,7 @@ fn reaction_bubble(reaction: &str, id: u64) -> View {
     .child(Text(label).size(Sp(36.0)))
 }
 
-fn local_preview(slot: Rc<mages_call::FrameSlot>) -> View {
+fn local_preview(slot: Rc<sages_call::FrameSlot>) -> View {
     Column(
         Modifier::new()
             .absolute()
@@ -1312,7 +1312,7 @@ fn spawn_detached<F: std::future::Future<Output = ()> + Send + 'static>(future: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mages_call::TileKind;
+    use sages_call::TileKind;
 
     #[test]
     fn stage_keeps_engine_ranking() {

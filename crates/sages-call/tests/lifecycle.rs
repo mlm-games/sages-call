@@ -8,9 +8,9 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use mages_call::capture::{SinkFormat, PcmFrame};
-use mages_call::fake::FakeConfig;
-use mages_call::{
+use sages_call::capture::{SinkFormat, PcmFrame};
+use sages_call::fake::FakeConfig;
+use sages_call::{
     CallHandle, CallIntent, CallState, ConnectionState, DiagnosticKind, SessionLifecycle,
     StartRequest,
 };
@@ -20,10 +20,10 @@ const PATIENCE: Duration = Duration::from_secs(5);
 const TICK: Duration = Duration::from_millis(20);
 
 async fn fake(config: FakeConfig) -> CallHandle {
-    let handle = mages_call::open_fake_call(
+    let handle = sages_call::open_fake_call(
         tokio::runtime::Handle::current(),
         config,
-        Arc::new(mages_call::NullAudioSink::new(SinkFormat::DEFAULT)),
+        Arc::new(sages_call::NullAudioSink::new(SinkFormat::DEFAULT)),
     )
     .await
     .expect("the fake call connects");
@@ -106,7 +106,7 @@ async fn a_connected_call_reports_a_ranked_roster() {
         state
             .tiles
             .iter()
-            .any(|tile| matches!(tile.id.kind, mages_call::TileKind::ScreenShare)),
+            .any(|tile| matches!(tile.id.kind, sages_call::TileKind::ScreenShare)),
         "the screen share is its own tile"
     );
     call.handle().leave().await.expect("leave");
@@ -160,7 +160,7 @@ async fn turning_the_camera_off_keeps_the_publication_and_mutes_it() {
     // is followed by a push: a camera that unmutes before its first frame is the
     // hot-camera window this exists to prevent.
     call.handle().set_camera_enabled(true).await.expect("camera on");
-    call.handle().push_camera_frame(mages_call::fake::colour_bar_frame(320, 180, 0, 1));
+    call.handle().push_camera_frame(sages_call::fake::colour_bar_frame(320, 180, 0, 1));
     call.eventually("the camera to be published", |state| state.local.camera_enabled).await;
 
     call.handle().set_camera_enabled(false).await.expect("camera off");
@@ -178,7 +178,7 @@ async fn turning_a_screen_share_off_retracts_it() {
     // until it times out, which reads as a broken call rather than a finished share.
     let call = Watched::new(fake(FakeConfig::default()).await);
     call.handle().set_screen_share_enabled(true).await.expect("share on");
-    call.handle().push_screen_frame(mages_call::fake::colour_bar_frame(640, 360, 0, 2));
+    call.handle().push_screen_frame(sages_call::fake::colour_bar_frame(640, 360, 0, 2));
     let state = call.eventually("the share to be published", |state| {
         state.local.screen_share_enabled
     })
@@ -199,11 +199,11 @@ async fn pushed_frames_reach_the_publication_handle() {
     // The publish path is push-based: nothing is *sent* until the host's frames
     // land. Asserted against the backend, which is where the transport would see
     // it — asserting against our own state would only prove we set a flag.
-    use mages_call::backend::CallBackend;
-    use mages_call::frame::{PixelFormat, Plane, Rotation};
-    use mages_call::ConnectRequest;
+    use sages_call::backend::CallBackend;
+    use sages_call::frame::{PixelFormat, Plane, Rotation};
+    use sages_call::ConnectRequest;
 
-    let mut backend = mages_call::fake::FakeBackend::new(FakeConfig::default());
+    let mut backend = sages_call::fake::FakeBackend::new(FakeConfig::default());
     let runtime = tokio::runtime::Handle::current();
     let local = tokio::task::LocalSet::new();
     local
@@ -214,8 +214,8 @@ async fn pushed_frames_reach_the_publication_handle() {
                     slot_id: None,
                     ring: false,
                     livekit_service_url_fallback: None,
-                    element_call_compat: mages_call::ElementCallCompat::default(),
-                    sender_verification: mages_call::SenderVerification::default(),
+                    element_call_compat: sages_call::ElementCallCompat::default(),
+                    sender_verification: sages_call::SenderVerification::default(),
                 })
                 .await
                 .expect("connect");
@@ -231,7 +231,7 @@ async fn pushed_frames_reach_the_publication_handle() {
         .await
         .expect("publish");
 
-    let frame = mages_call::VideoFrame {
+    let frame = sages_call::VideoFrame {
         format: PixelFormat::I420,
         width: 320,
         height: 180,
@@ -248,7 +248,7 @@ async fn pushed_frames_reach_the_publication_handle() {
     // does, and asserting it separately would only test the test.
     handle
         .capture_video(matrix_rtc_media::VideoFrame {
-            buffer: mages_call::media::to_i420_buffer(&frame).expect("I420 converts"),
+            buffer: sages_call::media::to_i420_buffer(&frame).expect("I420 converts"),
             rotation: matrix_rtc_media::VideoRotation::Deg0,
             timestamp_us: frame.timestamp_us,
         })
@@ -264,7 +264,7 @@ async fn pushing_frames_for_an_off_stream_is_not_an_error() {
     // A host may still be draining its capture buffer after a mute. Queueing those
     // frames for a stream nobody consumes is how a mute turns into memory growth.
     let call = Watched::new(fake(FakeConfig::default()).await);
-    call.handle().push_camera_frame(mages_call::fake::colour_bar_frame(320, 180, 0, 1));
+    call.handle().push_camera_frame(sages_call::fake::colour_bar_frame(320, 180, 0, 1));
     call.handle().push_microphone_frame(PcmFrame::new(vec![0; 480], 48_000, 1));
     tokio::time::sleep(Duration::from_millis(100)).await;
     call.handle().leave().await.expect("leave");
@@ -394,14 +394,14 @@ async fn a_second_start_on_a_joined_call_is_refused() {
         .handle()
         .start(
             |_request| {
-                Box::new(mages_call::fake::FakeBackend::new(FakeConfig::default()))
+                Box::new(sages_call::fake::FakeBackend::new(FakeConfig::default()))
             },
             CallIntent::JoinExisting,
             StartRequest::join_existing(),
         )
         .await;
     assert!(
-        matches!(again, Err(mages_call::CallError::AlreadyJoined)),
+        matches!(again, Err(sages_call::CallError::AlreadyJoined)),
         "joining twice must not replace the live call, got {again:?}"
     );
     call.handle().leave().await.expect("leave");
@@ -416,7 +416,7 @@ async fn a_call_can_be_redialled_on_the_same_handle() {
         .handle()
         .start(
             |_request| {
-                Box::new(mages_call::fake::FakeBackend::new(FakeConfig::default()))
+                Box::new(sages_call::fake::FakeBackend::new(FakeConfig::default()))
             },
             CallIntent::JoinExisting,
             StartRequest::join_existing(),
@@ -441,7 +441,7 @@ async fn a_tile_that_publishes_but_sends_nothing_is_reported() {
     // is what a renderer that has not mounted yet looks like from here.
     let tile = call.handle().state().tiles[0].id.clone();
     let slot = call.handle().video_for(tile).await.slot;
-    slot.publish(mages_call::fake::colour_bar_frame(64, 36, 0, 0));
+    slot.publish(sages_call::fake::colour_bar_frame(64, 36, 0, 0));
 
     // Nothing here should report `NoMedia` for a tile that has a frame.
     tokio::time::sleep(Duration::from_millis(300)).await;
@@ -475,15 +475,15 @@ async fn shutdown_stops_the_actor_without_a_leave() {
 struct Refusing;
 
 #[async_trait::async_trait(?Send)]
-impl mages_call::CallBackend for Refusing {
+impl sages_call::CallBackend for Refusing {
     async fn connect(
         &mut self,
-        _request: mages_call::ConnectRequest,
-    ) -> Result<(), mages_call::CallError> {
-        Err(mages_call::CallError::TransportUnavailable)
+        _request: sages_call::ConnectRequest,
+    ) -> Result<(), sages_call::CallError> {
+        Err(sages_call::CallError::TransportUnavailable)
     }
 
-    async fn leave(&mut self) -> Result<(), mages_call::CallError> {
+    async fn leave(&mut self) -> Result<(), sages_call::CallError> {
         Ok(())
     }
 
@@ -518,23 +518,23 @@ impl mages_call::CallBackend for Refusing {
     async fn publish(
         &self,
         _options: PublishOptions,
-    ) -> Result<Arc<dyn matrix_rtc_media::LocalTrackHandle>, mages_call::CallError> {
-        Err(mages_call::CallError::NotJoined)
+    ) -> Result<Arc<dyn matrix_rtc_media::LocalTrackHandle>, sages_call::CallError> {
+        Err(sages_call::CallError::NotJoined)
     }
 
     async fn unpublish(
         &self,
         _handle: Arc<dyn matrix_rtc_media::LocalTrackHandle>,
-    ) -> Result<(), mages_call::CallError> {
-        Err(mages_call::CallError::NotJoined)
+    ) -> Result<(), sages_call::CallError> {
+        Err(sages_call::CallError::NotJoined)
     }
 
     fn mute(
         &self,
         _handle: &Arc<dyn matrix_rtc_media::LocalTrackHandle>,
         _muted: bool,
-    ) -> Result<(), mages_call::CallError> {
-        Err(mages_call::CallError::NotJoined)
+    ) -> Result<(), sages_call::CallError> {
+        Err(sages_call::CallError::NotJoined)
     }
 
     fn set_constraints(
@@ -559,9 +559,9 @@ async fn a_failed_start_reports_failure_rather_than_connecting_forever() {
     // unless the failure sets it, a handle that survives a refused join reports
     // "joining" for as long as it lives. The reason has to travel with it, or
     // the observer sees a state change it cannot explain.
-    let handle = mages_call::actor::spawn(
+    let handle = sages_call::actor::spawn(
         tokio::runtime::Handle::current(),
-        Arc::new(mages_call::NullAudioSink::new(SinkFormat::DEFAULT)),
+        Arc::new(sages_call::NullAudioSink::new(SinkFormat::DEFAULT)),
     );
     let started = handle
         .start(
@@ -571,7 +571,7 @@ async fn a_failed_start_reports_failure_rather_than_connecting_forever() {
         )
         .await;
     assert!(
-        matches!(started, Err(mages_call::CallError::TransportUnavailable)),
+        matches!(started, Err(sages_call::CallError::TransportUnavailable)),
         "the backend's own error must reach the caller, got {started:?}"
     );
 
@@ -591,7 +591,7 @@ async fn a_failed_start_reports_failure_rather_than_connecting_forever() {
     );
 
     // Still true after the stale check has run again with nothing to publish.
-    tokio::time::sleep(mages_call::actor::NO_MEDIA_THRESHOLD + Duration::from_millis(100)).await;
+    tokio::time::sleep(sages_call::actor::NO_MEDIA_THRESHOLD + Duration::from_millis(100)).await;
     let state = handle.state();
     assert_eq!(state.connection, ConnectionState::Failed);
     assert!(

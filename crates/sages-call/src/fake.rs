@@ -590,7 +590,7 @@ pub fn colour_bars(width: u32, height: u32, elapsed_ms: u64, seed: u8) -> VideoF
     }
 }
 
-/// A standalone colour-bar frame in Mages' own type, for renderer tests that do
+/// A standalone colour-bar frame in Sages' own type, for renderer tests that do
 /// not want the engine's `VideoFrame` at all.
 pub fn colour_bar_frame(width: u32, height: u32, elapsed_ms: u64, seed: u8) -> crate::frame::VideoFrame {
     let engine = colour_bars(width, height, elapsed_ms, seed);

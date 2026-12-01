@@ -4,8 +4,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use mages_call::capture::{AudioMixer, AudioSink, CaptureError, CaptureSource, PcmFrame, SinkFormat};
-use mages_call::{CallError, PcmFrame as PublicPcm};
+use sages_call::capture::{AudioMixer, AudioSink, CaptureError, CaptureSource, PcmFrame, SinkFormat};
+use sages_call::{CallError, PcmFrame as PublicPcm};
 
 fn pcm(samples: Vec<i16>, rate: u32, channels: u16) -> PcmFrame {
     PcmFrame::new(samples, rate, channels)
@@ -84,7 +84,7 @@ fn a_call_with_no_sink_is_explicit_rather_than_silent() {
     // `NullAudioSink` is what `call-lab` uses with no device. Counting the
     // samples means a test can assert audio actually moved instead of trusting
     // that the pump ran.
-    let sink = Arc::new(mages_call::capture::NullAudioSink::new(SinkFormat::DEFAULT));
+    let sink = Arc::new(sages_call::capture::NullAudioSink::new(SinkFormat::DEFAULT));
     let mut mixer = AudioMixer::new(sink.clone());
 
     mixer.push("!a:example.org", &pcm(vec![1000; 480], 48_000, 1));
@@ -354,7 +354,7 @@ fn a_capture_error_names_the_stream_that_failed() {
 
 #[test]
 fn a_pcm_frame_converts_to_the_engine_without_reordering() {
-    use mages_call::media;
+    use sages_call::media;
     let frame = pcm(vec![1, -1, 2, -2], 44_100, 2);
     let converted = media::to_audio_frame(&frame);
 
@@ -370,7 +370,7 @@ fn a_pcm_frame_converts_to_the_engine_without_reordering() {
 
 #[test]
 fn an_engine_audio_frame_converts_back_without_reordering() {
-    use mages_call::media;
+    use sages_call::media;
     let engine = matrix_rtc_media::AudioFrame {
         data: vec![5, -5, 6, -6],
         sample_rate: 48_000,
@@ -390,8 +390,8 @@ fn a_capture_error_becomes_a_diagnostic_a_ui_can_name() {
         .diagnostic();
     assert_eq!(
         diagnostic.kind,
-        mages_call::DiagnosticKind::MediaDevice
+        sages_call::DiagnosticKind::MediaDevice
     );
-    assert_eq!(diagnostic.severity, mages_call::state::Severity::Warning);
+    assert_eq!(diagnostic.severity, sages_call::state::Severity::Warning);
     assert!(diagnostic.message.contains("mic in use"));
 }

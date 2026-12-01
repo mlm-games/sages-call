@@ -1,4 +1,4 @@
-//! The Mages call screen, as Repose views.
+//! The Sages call screen, as Repose views.
 //!
 //! The video tile is Repose's own raw-wgpu seam — a
 //! `repose_render_wgpu::Callback` payload placed by `repose_canvas::Embedded` —
@@ -7,7 +7,7 @@
 //! aspect fit, and the report from the painted rect back to the media engine.
 //!
 //! One caveat that is a product decision, not a code one: a standalone Repose
-//! Android runner is not proof that this surface embeds inside Mages' Compose
+//! Android runner is not proof that this surface embeds inside Sages' Compose
 //! `Activity`. Both need proving separately.
 
 pub mod devices;
@@ -28,7 +28,7 @@ pub fn fit(video: repose_core::Rect, tile: repose_core::Rect, fill: bool) -> rep
     video_tile::fit_rect(video, tile, fill)
 }
 
-use mages_call::{CallHandle, TileKind};
+use sages_call::{CallHandle, TileKind};
 
 /// A call screen over a handle.
 ///
@@ -40,7 +40,7 @@ pub fn run_desktop(handle: CallHandle) -> anyhow::Result<()> {
     use repose_platform::{AppConfig, run_desktop_app_with_config};
 
     let mut config = AppConfig::default();
-    config.window_title = "Mages call".to_owned();
+    config.window_title = "Sages call".to_owned();
     config.enable_inspector = true;
     run_desktop_app_with_config(
         move |_scheduler: &mut Scheduler, _context: &RenderContext| call_screen(handle.clone()),
@@ -50,7 +50,7 @@ pub fn run_desktop(handle: CallHandle) -> anyhow::Result<()> {
 
 /// The same screen on Android, from a `winit` native activity.
 ///
-/// The `android_main` symbol is the `winit` entry point; Mages' Kotlin side has
+/// The `android_main` symbol is the `winit` entry point; Sages' Kotlin side has
 /// no special knowledge of Repose beyond loading the library and letting the
 /// activity be found.
 #[cfg(target_os = "android")]

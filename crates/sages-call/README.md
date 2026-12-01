@@ -1,13 +1,13 @@
-# mages-call
+# sages-call
 
-Mages' native call component: a Mages-owned MatrixRTC call, its state, its media
+Sages' native call component: a Sages-owned MatrixRTC call, its state, its media
 routing, and the host shims that keep it alive.
 
 Four crates, and the boundaries are the design:
 
 ```text
-mages-call/                  state, frames, capture, the call actor
-  src/state.rs               Mages' own tile model: TileId, TileKind, CallState
+sages-call/                  state, frames, capture, the call actor
+  src/state.rs               Sages' own tile model: TileId, TileKind, CallState
   src/frame.rs               FrameSlot, VideoFrame, rotation, validation
   src/capture.rs             capture ingress, audio egress, the mixer
   src/media.rs               the ONLY file that knows matrix_rtc_media
@@ -17,12 +17,12 @@ mages-call/                  state, frames, capture, the call actor
   src/fake.rs                colour bars and a local roster (feature `fake`)
   src/errors.rs              CallError, and the classifier that makes it nameable
 
-mages-call-repose/           the call screen as Repose views
+sages-call-repose/           the call screen as Repose views
   src/video_tile.rs          the I420 tile: a repose_render_wgpu::Callback
   src/shaders/*.wgsl         I420 -> RGB, limited-range BT.709
   src/screen.rs              ranked grid, spotlight, controls, diagnostics
 
-mages-call-ffi/              the UniFFI surface, as a shape to fold into Mages
+sages-call-ffi/              the UniFFI surface, as a shape to fold into Sages
 examples/call-lab/           milestone 0: the whole screen, no server
 ```
 
@@ -32,24 +32,24 @@ Verified by running it:
 
 - `cargo test --features fake` — 86 tests over the tile model, the frame handoff,
   the constraint mapping, the audio mixer, the error classifier and the actor's
-  publication lifecycle (plus 9 renderer tests in `mages-call-repose`).
+  publication lifecycle (plus 9 renderer tests in `sages-call-repose`).
 - `cargo check --features matrixrtc` — the LiveKit adapter, against the real
   `matrix-rust-rtc` v0.5.0 source, libwebrtc and all.
 - `cargo run -p call-lab` — the screen opens, the roster ranks, the pumps start.
 
 Not verified here, and each needs a real homeserver:
 
-- Two Mages sessions joining a live MatrixRTC call and exchanging media keys.
+- Two Sages sessions joining a live MatrixRTC call and exchanging media keys.
 - The interop check against another client, which is protocol interop rather than
-  Element parity: the goal is that Mages is not islanded.
+  Element parity: the goal is that Sages is not islanded.
 - Anything on Android: capture, playback, the foreground service, and whether the
-  Repose surface hosts inside Mages' Compose `Activity`.
+  Repose surface hosts inside Sages' Compose `Activity`.
 
 ## The two things that will break first
 
 **1. `matrix-sdk` must resolve to the same source as the engine's.**
 `LiveKitCall::join` takes a `matrix_sdk::Room`, and Rust has no notion of two
-compatible-but-distinct copies of a crate. `mages-call` pins Mages' fork
+compatible-but-distinct copies of a crate. `sages-call` pins Sages' fork
 (`mlm-games/matrix-rust-sdk`, branch `media-metrics-redaction`, 0.20) and
 `[patch]`es the engine's upstream pins to the same source. A consuming workspace
 must use that fork and replicate the `[patch]` tables in its own root manifest —
@@ -66,7 +66,7 @@ SDK would request no extension and leave the roster empty.
 
 **2. The `matrixrtc` feature pulls libwebrtc, so it cannot be the default.** It
 brings in `livekit` → `webrtc-sys` → a native C++ build, ~8–15 MB per ABI, and a
-toolchain requirement. Keep it off for CI jobs without a C++ compiler. Mages
+toolchain requirement. Keep it off for CI jobs without a C++ compiler. Sages
 should gate it on the native targets and keep the web build on its existing call
 path — the LiveKit crate is not a WASM media engine.
 
@@ -116,7 +116,7 @@ Two upstream constraints decide the actor's whole design:
 - `Call::leave` **consumes** the `Call`.
 
 Neither composes with an `Arc<Call>` behind a `watch` channel. So the call lives on
-a dedicated OS thread driving a `LocalSet` over **Mages' existing runtime** — a
+a dedicated OS thread driving a `LocalSet` over **Sages' existing runtime** — a
 second reactor would give the SDK two independent timer contexts — and everything
 else talks to it through channels.
 
@@ -216,13 +216,13 @@ UI without it shows black rectangles forever and the user blames the network.
 
 ## FFI
 
-`mages-call-ffi` is a **reference shape, not a crate to ship alongside Mages**.
-Mages already has one FFI crate, one `Client` object and one runtime; a second
+`sages-call-ffi` is a **reference shape, not a crate to ship alongside Sages**.
+Sages already has one FFI crate, one `Client` object and one runtime; a second
 runtime is exactly the class of bug that shows up as a call that joins and then
 goes silent.
 
 So it demonstrates the shape instead: a factory installed once at startup, so
-Mages owns the `Client`, the `SyncService` and the room lookup, and Kotlin can
+Sages owns the `Client`, the `SyncService` and the room lookup, and Kotlin can
 never hand Rust an SDK room. `FfiCall::new(room_id, intent, config)` takes a
 `FfiCallConfig` and the factory passes it straight through as a `StartRequest`,
 so the decisions about what goes on the wire are made by the caller and not
@@ -232,7 +232,7 @@ goes to the GPU. What crosses is state.
 
 ## Licensing
 
-Mages is AGPL-3.0. `matrix-rust-rtc` is AGPL-or-commercial and its crates are
+Sages is AGPL-3.0. `matrix-rust-rtc` is AGPL-or-commercial and its crates are
 `publish = false`, so it must be a git dependency and never a crates.io one;
 contributions upstream carry the Element CLA. Repose is MPL-2.0, which links
 against AGPL fine. Review the distribution plan before shipping, and do not lift
@@ -248,9 +248,9 @@ Element's UI code.
 2. **Microphone.** Android `AudioRecord` → PCM → the publish handle.
 3. **Camera.** CameraX `YUV_420_888` → I420 → publish, plus a local preview off the
    same slot path.
-4. **Behind a feature flag.** Mages' existing call path stays the default and
+4. **Behind a feature flag.** Sages' existing call path stays the default and
    remains the fallback; a failed native join falls back with diagnostics.
 5. **Desktop screen share.** PipeWire portal first if desktop is the priority.
 
 Interop is tested against another client for protocol reasons, not parity: the
-point is that Mages is not islanded.
+point is that Sages is not islanded.
