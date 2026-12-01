@@ -1,0 +1,23 @@
+# Web Workers need shared memory, and `+atomics` alone leaves it unshared —
+# wasm-ld has to be told directly. std picks its wasm locks from
+# `target_feature = "atomics"` at std compile time, so a runtime build also
+# needs `-Zbuild-std=std,panic_abort` from the command line:
+#
+#   RUSTUP_TOOLCHAIN=nightly-2026-07-02 cargo build --release \
+#       -Zbuild-std=std,panic_abort --target wasm32-unknown-unknown
+#
+# `[unstable] build-std` would force nightly onto every native build too, and
+# this crate has to stay on the pinned stable that `rust-version` advertises.
+[target.wasm32-unknown-unknown]
+rustflags = [
+    "--cfg", "getrandom_backend=\"wasm_js\"",
+    "-C", "target-feature=+atomics,+bulk-memory,+mutable-globals",
+    "-C", "link-arg=--shared-memory",
+    "-C", "link-arg=--import-memory",
+    "-C", "link-arg=--max-memory=1073741824",
+    "-C", "link-arg=--export=__heap_base",
+    "-C", "link-arg=--export=__wasm_init_tls",
+    "-C", "link-arg=--export=__tls_size",
+    "-C", "link-arg=--export=__tls_align",
+    "-C", "link-arg=--export=__tls_base",
+]
