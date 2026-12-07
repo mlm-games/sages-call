@@ -17,11 +17,11 @@ tracing = { workspace = true }
 # Repose, by path while it is unpublished-in-this-workspace, from the registry
 # once it is. Either way the version is pinned: Repose is pre-1.0 and its view
 # API moves.
-repose-core = "0.36"
-repose-ui = "0.36"
-repose-render-wgpu = "0.36"
-repose-platform = "0.36"
-repose-material = "0.36"
+repose-core = "0.39.0"
+repose-ui = "0.39.0"
+repose-render-wgpu = "0.39.0"
+repose-platform = "0.39.0"
+repose-material = "0.39.0"
 # repose-core = { path = "../../../repose/crates/repose-core", version = "0.36.0" }
 # repose-ui = { path = "../../../repose/crates/repose-ui", version = "0.36.0" }
 # repose-render-wgpu = { path = "../../../repose/crates/repose-render-wgpu", version = "0.36.0" }
@@ -32,3 +32,6 @@ wgpu = "30"
 bytemuck = { version = "1", features = ["derive"] }
 qrcode = "0.14"
 cpal = "0.18"
+
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["android-native-activity"] }
