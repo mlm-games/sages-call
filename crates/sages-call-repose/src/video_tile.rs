@@ -21,11 +21,11 @@
 
 use std::sync::{Arc, Mutex};
 
-use sages_call::frame::{FrameSlot, PixelFormat, Rotation, VideoFrame};
 use repose_core::{Color, PaintCallbackInfo, Rect};
 use repose_render_wgpu::{
     Callback, CallbackRenderPass, CallbackResources, ScreenDescriptor, WgpuCallback,
 };
+use sages_call::frame::{FrameSlot, PixelFormat, Rotation, VideoFrame};
 
 /// I420 -> RGB. Limited-range BT.709; see the shader for why that is a choice.
 const SHADER: &str = include_str!("shaders/i420_to_rgb.wgsl");
@@ -298,18 +298,10 @@ impl WgpuCallback for VideoTileCallback {
         shared.last_generation = generation;
 
         let planes = shared.planes.as_ref().expect("just created");
-        // The transpose flag and the "has a frame" flag both change only with a
-        // new generation, which is why this write is inside the same guard: an
-        // unchanged tile touches no GPU memory at all.
-        let transpose = if frame.rotation.is_transposed() {
-            1.0f32
-        } else {
-            0.0
-        };
         queue.write_buffer(
             &planes.uniform,
             0,
-            bytemuck::cast_slice(&[transpose, 1.0f32, 0.0f32, 0.0f32]),
+            bytemuck::cast_slice(&[f32::from(frame.rotation.degrees()), 0.0, 0.0, 0.0]),
         );
         Vec::new()
     }
@@ -330,6 +322,30 @@ impl WgpuCallback for VideoTileCallback {
             // which is what an avatar placeholder should look like.
             return;
         };
+        let (width, height) = shared.uploaded_size;
+        let (width, height) = if shared.last_rotation.is_transposed() {
+            (height, width)
+        } else {
+            (width, height)
+        };
+        let video = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: width as f32,
+            h: height as f32,
+        };
+        let fitted = fit_rect(video, info.viewport, false);
+        let [screen_w, screen_h] = info.screen_size_px;
+        if fitted.x < 0.0
+            || fitted.y < 0.0
+            || fitted.x + fitted.w > screen_w as f32
+            || fitted.y + fitted.h > screen_h as f32
+            || fitted.w <= 0.0
+            || fitted.h <= 0.0
+        {
+            return;
+        }
+        render_pass.set_viewport(fitted.x, fitted.y, fitted.w, fitted.h, 0.0, 1.0);
         render_pass.set_pipeline(pipeline);
         render_pass.set_bind_group(0, &planes.bind_group, &[]);
         render_pass.draw(0..3, 0..1);
@@ -494,6 +510,10 @@ pub fn payload(
     Callback::new(VideoTileCallback::new(slot, member_id, Some(report)))
 }
 
+pub(crate) fn preview_payload(slot: FrameSlot, label: &str) -> repose_core::PaintCallbackPayload {
+    Callback::new(VideoTileCallback::new(slot, label, None))
+}
+
 /// A standalone video view for a local capture slot, with no render-hint report.
 pub fn preview_tile(
     slot: FrameSlot,
@@ -508,7 +528,7 @@ pub fn preview_tile(
             .required_size(width, height)
             .background(Color::from_rgb(0x1D, 0x1F, 0x24))
             .clip_rounded(repose_core::Dp(12.0)),
-        Callback::new(VideoTileCallback::new(slot, label, None)),
+        preview_payload(slot, label),
     )
 }
 

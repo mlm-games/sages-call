@@ -172,6 +172,14 @@ pub trait CallBackend {
     fn set_lifecycle(&self, lifecycle: &SessionLifecycle);
 
     fn is_connected(&self) -> bool;
+
+    async fn set_hand_raised(&self, _raised: bool) -> Result<(), CallError> {
+        Err(CallError::Signalling("Raised hands are unavailable".into()))
+    }
+
+    async fn send_reaction(&self, _emoji: &str, _name: &str) -> Result<(), CallError> {
+        Err(CallError::Signalling("Reactions are unavailable".into()))
+    }
 }
 
 /// Allocate, or fetch, the pixel slot for a tile.

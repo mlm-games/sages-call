@@ -212,6 +212,7 @@ pub fn snapshot(
         local,
         audio_levels: levels.clone(),
         active_speakers: active_speakers.to_vec(),
+        reactions: Default::default(),
         diagnostics,
     }
 }

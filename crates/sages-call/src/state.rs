@@ -201,7 +201,7 @@ impl RenderHint {
 
 /// A snapshot the UI renders. Cheap to clone; pixels travel through
 /// [`crate::frame::FrameSlot`], never through this.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct CallState {
     pub connection: ConnectionState,
     /// Ranked, index 0 first. This order is the engine's, damped so tiles do
@@ -216,6 +216,7 @@ pub struct CallState {
     /// events. Drives tile borders; absent when the engine reports no level.
     pub audio_levels: HashMap<String, f32>,
     pub active_speakers: Vec<String>,
+    pub reactions: HashMap<String, String>,
     pub diagnostics: Vec<Diagnostic>,
 }
 

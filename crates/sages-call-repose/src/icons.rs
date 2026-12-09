@@ -20,6 +20,12 @@ pub const PERSON: Symbol = Symbol::new("person", '\u{F0D3}');
 pub const VOLUME: Symbol = Symbol::new("volume_up", '\u{E050}');
 pub const HEADPHONES: Symbol = Symbol::new("headphones", '\u{E310}');
 pub const ERROR: Symbol = Symbol::new("error", '\u{E000}');
+pub const BACK: Symbol = Symbol::new("arrow_back", '\u{E5C4}');
+pub const GRID: Symbol = Symbol::new("grid_view", '\u{E9B0}');
+pub const CHECK: Symbol = Symbol::new("check", '\u{E5CA}');
+pub const INFO: Symbol = Symbol::new("info", '\u{E88E}');
+pub const HAND: Symbol = Symbol::new("back_hand", '\u{E764}');
+pub const REACTIONS: Symbol = Symbol::new("add_reaction", '\u{E1D3}');
 
 pub const MINIMIZE: Symbol = Symbol::new("keyboard_arrow_down", '\u{E313}');
 pub const INVITE: Symbol = Symbol::new("person_add", '\u{EA4D}');

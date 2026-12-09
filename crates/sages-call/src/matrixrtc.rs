@@ -149,7 +149,7 @@ impl CallBackend for Livekit {
             }
         };
 
-        if calling {
+        if calling && options.format != MembershipFormat::RoomState {
             open_slot(&room, &options).await?;
         }
 
@@ -253,6 +253,18 @@ impl CallBackend for Livekit {
 
     fn is_connected(&self) -> bool {
         self.is_joined()
+    }
+
+    async fn set_hand_raised(&self, raised: bool) -> Result<(), CallError> {
+        let joined = self.call.borrow();
+        let call = joined.as_ref().ok_or(CallError::NotJoined)?;
+        if raised { call.raise_hand().await } else { call.lower_hand().await }.map_err(classify)
+    }
+
+    async fn send_reaction(&self, emoji: &str, name: &str) -> Result<(), CallError> {
+        let joined = self.call.borrow();
+        let call = joined.as_ref().ok_or(CallError::NotJoined)?;
+        call.send_reaction(emoji, name).await.map(drop).map_err(classify)
     }
 }
 

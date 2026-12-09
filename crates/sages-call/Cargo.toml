@@ -23,6 +23,7 @@ matrixrtc = [
     "dep:matrix-rtc-call-sdk",
     "dep:matrix-rtc-call",
     "dep:matrix-sdk",
+    "dep:livekit-signaling",
     "matrix-rtc-call-sdk/livekit",
     "matrix-rtc-call-sdk/matrix-sdk",
 ]
@@ -51,6 +52,7 @@ matrix-rtc-call-sdk = { workspace = true, optional = true }
 # The v0.5 engine obtains the LiveKit JWT through the host backend's
 # `livekit_token`, backed by the SDK's `/rtc/livekit/get_token` endpoint.
 matrix-rtc-livekit = { workspace = true, optional = true }
+livekit-signaling = { version = "=0.1.7", optional = true }
 
 matrix-sdk = { workspace = true, optional = true }
 

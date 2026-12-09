@@ -33,7 +33,7 @@ matrix-rtc-livekit = { git = "https://github.com/element-hq/matrix-rust-rtc", ta
 # graph must therefore resolve matrix-sdk to the same source. matrix-rust-rtc
 # pins upstream main; the [patch] below redirects it to Sages' fork, which is
 # where the 0.20 SDK and the MSC4195 LiveKit token endpoints live.
-matrix-sdk = { git = "https://github.com/mlm-games/matrix-rust-sdk", branch = "media-metrics-redaction", default-features = false, features = [
+matrix-sdk = { git = "https://github.com/mlm-games/matrix-rust-sdk", rev = "03b8374000f92163a395fb3ccd643b1195802c7c", default-features = false, features = [
     "e2e-encryption",
     "sqlite",
     "bundled-sqlite",
@@ -49,15 +49,15 @@ matrix-rtc-matrix-sdk = { path = "crates/matrix-rtc-matrix-sdk" }
 matrix-rtc-matrix-sdk = { path = "crates/matrix-rtc-matrix-sdk" }
 
 [patch."https://github.com/matrix-org/matrix-rust-sdk"]
-matrix-sdk = { git = "https://github.com/mlm-games/matrix-rust-sdk", branch = "media-metrics-redaction" }
-matrix-sdk-base = { git = "https://github.com/mlm-games/matrix-rust-sdk", branch = "media-metrics-redaction" }
-matrix-sdk-common = { git = "https://github.com/mlm-games/matrix-rust-sdk", branch = "media-metrics-redaction" }
-matrix-sdk-crypto = { git = "https://github.com/mlm-games/matrix-rust-sdk", branch = "media-metrics-redaction" }
-matrix-sdk-sqlite = { git = "https://github.com/mlm-games/matrix-rust-sdk", branch = "media-metrics-redaction" }
-matrix-sdk-store-encryption = { git = "https://github.com/mlm-games/matrix-rust-sdk", branch = "media-metrics-redaction" }
-matrix-sdk-ui = { git = "https://github.com/mlm-games/matrix-rust-sdk", branch = "media-metrics-redaction" }
-matrix-sdk-indexeddb = { git = "https://github.com/mlm-games/matrix-rust-sdk", branch = "media-metrics-redaction" }
-matrix-sdk-search = { git = "https://github.com/mlm-games/matrix-rust-sdk", branch = "media-metrics-redaction" }
+matrix-sdk = { git = "https://github.com/mlm-games/matrix-rust-sdk", rev = "03b8374000f92163a395fb3ccd643b1195802c7c" }
+matrix-sdk-base = { git = "https://github.com/mlm-games/matrix-rust-sdk", rev = "03b8374000f92163a395fb3ccd643b1195802c7c" }
+matrix-sdk-common = { git = "https://github.com/mlm-games/matrix-rust-sdk", rev = "03b8374000f92163a395fb3ccd643b1195802c7c" }
+matrix-sdk-crypto = { git = "https://github.com/mlm-games/matrix-rust-sdk", rev = "03b8374000f92163a395fb3ccd643b1195802c7c" }
+matrix-sdk-sqlite = { git = "https://github.com/mlm-games/matrix-rust-sdk", rev = "03b8374000f92163a395fb3ccd643b1195802c7c" }
+matrix-sdk-store-encryption = { git = "https://github.com/mlm-games/matrix-rust-sdk", rev = "03b8374000f92163a395fb3ccd643b1195802c7c" }
+matrix-sdk-ui = { git = "https://github.com/mlm-games/matrix-rust-sdk", rev = "03b8374000f92163a395fb3ccd643b1195802c7c" }
+matrix-sdk-indexeddb = { git = "https://github.com/mlm-games/matrix-rust-sdk", rev = "03b8374000f92163a395fb3ccd643b1195802c7c" }
+matrix-sdk-search = { git = "https://github.com/mlm-games/matrix-rust-sdk", rev = "03b8374000f92163a395fb3ccd643b1195802c7c" }
 
 [patch.crates-io]
 async-compat = { git = "https://github.com/element-hq/async-compat", rev = "5a27c8b290f1f1dcfc0c4ec22c464e38528aa591" }

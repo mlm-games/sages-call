@@ -17,13 +17,7 @@
 //   B = 1.1644 Y + 2.1124 U
 
 struct Params {
-    // 1.0 for 0 and 180 degrees, 0.0 for 90 and 270. Swapping the uv axes is
-    // cheaper than a rotation matrix and exact at every angle in this set.
-    transpose: f32,
-    // 0.0 while no frame has arrived. A tile with no frame draws the placeholder
-    // rather than sampling textures left over from the last call.
-    has_frame: f32,
-    placeholder: vec2<f32>,
+    rotation: vec4<f32>,
 };
 
 struct VsOut {
@@ -58,16 +52,12 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VsOut {
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    if params.has_frame < 0.5 {
-        return vec4<f32>(params.placeholder, 0.0, 1.0);
-    }
-
     var uv = in.uv;
-    if params.transpose > 0.5 {
-        // Rotate 90 degrees about the centre. The frame is stored portrait while
-        // the sender meant landscape, and a shader that ignores this shows
-        // side-lying video.
-        uv = vec2<f32>(1.0 - uv.y, uv.x);
+    switch u32(params.rotation.x) {
+        case 90u: { uv = vec2<f32>(uv.y, 1.0 - uv.x); }
+        case 180u: { uv = vec2<f32>(1.0 - uv.x, 1.0 - uv.y); }
+        case 270u: { uv = vec2<f32>(1.0 - uv.y, uv.x); }
+        default: {}
     }
 
     // Limited range: bring the 16..235 window down to 0..1 first, or the image

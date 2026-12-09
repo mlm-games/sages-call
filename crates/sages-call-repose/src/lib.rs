@@ -17,7 +17,11 @@ pub mod screen;
 pub mod tokens;
 pub mod video_tile;
 
-pub use screen::{call_screen, call_screen_avatar_only, call_screen_with_local_preview};
+pub use screen::{
+    AudioOutput, AudioOutputControls, CallMedia, CallPresentation, call_screen,
+    call_screen_avatar_only, call_screen_with_local_preview, connecting_call_screen,
+    room_call_screen,
+};
 pub use video_tile::{
     Report, VideoTileCallback, fit_rect as fit_video, payload, placeholder_colour, preview_tile,
     render_hint,
@@ -34,6 +38,7 @@ use sages_call::{CallHandle, TileKind};
 ///
 /// The handle carries the call; this carries only the presentation. A Repose
 /// runner supplies the loop.
+#[cfg(not(target_os = "android"))]
 pub fn run_desktop(handle: CallHandle) -> anyhow::Result<()> {
     use repose_core::RenderContext;
     use repose_core::runtime::Scheduler;
@@ -54,14 +59,16 @@ pub fn run_desktop(handle: CallHandle) -> anyhow::Result<()> {
 /// no special knowledge of Repose beyond loading the library and letting the
 /// activity be found.
 #[cfg(target_os = "android")]
-pub fn run_android(handle: CallHandle) -> anyhow::Result<()> {
+pub fn run_android(
+    app: winit::platform::android::activity::AndroidApp,
+    handle: CallHandle,
+) -> anyhow::Result<()> {
     use repose_core::RenderContext;
     use repose_core::runtime::Scheduler;
     use repose_platform::android::{AndroidOptions, run_android_app_with_options};
-    use winit::platform::android::activity::AndroidApp;
 
     run_android_app_with_options(
-        android_app(),
+        app,
         move |_scheduler: &mut Scheduler, _context: &RenderContext| call_screen(handle.clone()),
         AndroidOptions {
             // Frames arrive from the call, so a static repaint would be a redraw
@@ -70,11 +77,6 @@ pub fn run_android(handle: CallHandle) -> anyhow::Result<()> {
             ..AndroidOptions::default()
         },
     )
-}
-
-#[cfg(target_os = "android")]
-fn android_app() -> winit::platform::android::activity::AndroidApp {
-    unimplemented!("supplied by the native-activity entry point")
 }
 
 /// The tile kinds a call can render, so a host can pre-size its layouts.

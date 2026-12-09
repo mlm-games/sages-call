@@ -133,9 +133,11 @@ pub enum Command {
     SetMicrophone(bool, oneshot::Sender<Result<(), CallError>>),
     SetCamera(bool, oneshot::Sender<Result<(), CallError>>),
     SetScreenShare(bool, oneshot::Sender<Result<(), CallError>>),
+    SetHandRaised(bool, oneshot::Sender<Result<(), CallError>>),
+    SendReaction(String, String, oneshot::Sender<Result<(), CallError>>),
     SetRenderHint { tile: TileId, hint: RenderHint },
-    VideoFor(TileId, oneshot::Sender<TileVideo>),
     PushCapture { source: CaptureSource, payload: CapturePayload },
+    VideoReady(CaptureSource),
     SetLifecycle(SessionLifecycle),
     SetRedraw(Arc<dyn Fn() + Send + Sync>),
     Shutdown(oneshot::Sender<Result<(), CallError>>),
@@ -146,12 +148,15 @@ pub enum CapturePayload {
     Audio(PcmFrame),
 }
 
+type PendingVideo = Arc<std::sync::Mutex<HashMap<CaptureSource, VideoFrame>>>;
+
 /// What a host gets back. Cheap to clone, and the only thing the UI touches.
 #[derive(Clone)]
 pub struct CallHandle {
     commands: mpsc::UnboundedSender<Command>,
     state: watch::Receiver<CallState>,
     slots: Arc<Mutex<HashMap<TileId, FrameSlot>>>,
+    pending_video: PendingVideo,
 }
 
 impl CallHandle {
@@ -197,6 +202,14 @@ impl CallHandle {
         self.reply(|tx| Command::SetScreenShare(enabled, tx)).await
     }
 
+    pub async fn set_hand_raised(&self, raised: bool) -> Result<(), CallError> {
+        self.reply(|tx| Command::SetHandRaised(raised, tx)).await
+    }
+
+    pub async fn send_reaction(&self, emoji: &str, name: &str) -> Result<(), CallError> {
+        self.reply(|tx| Command::SendReaction(emoji.into(), name.into(), tx)).await
+    }
+
     /// Tell the engine how a tile is being rendered. Fire-and-forget: this is a
     /// hint, and blocking a layout pass on an SFU round trip would be worse than
     /// one frame at the wrong simulcast layer.
@@ -207,34 +220,23 @@ impl CallHandle {
     /// Pixels for one tile, allocated on first request. Idempotent, so a renderer
     /// may call it every frame.
     pub async fn video_for(&self, tile: TileId) -> TileVideo {
-        if let Some(slot) = self.slots.lock().await.get(&tile).cloned() {
-            return TileVideo { id: tile, slot };
-        }
-        let (tx, rx) = oneshot::channel();
-        if self.send(Command::VideoFor(tile.clone(), tx)).is_err() {
-            return TileVideo {
-                id: tile,
-                slot: FrameSlot::new(),
-            };
-        }
-        rx.await.unwrap_or_else(|_| TileVideo {
-            id: tile,
-            slot: FrameSlot::new(),
-        })
+        let slot = crate::backend::slot_for(&self.slots, &tile).await;
+        TileVideo { id: tile, slot }
     }
 
     pub fn push_camera_frame(&self, frame: VideoFrame) {
-        let _ = self.send(Command::PushCapture {
-            source: CaptureSource::Camera,
-            payload: CapturePayload::Video(frame),
-        });
+        self.push_video(CaptureSource::Camera, frame);
     }
 
     pub fn push_screen_frame(&self, frame: VideoFrame) {
-        let _ = self.send(Command::PushCapture {
-            source: CaptureSource::ScreenShare,
-            payload: CapturePayload::Video(frame),
-        });
+        self.push_video(CaptureSource::ScreenShare, frame);
+    }
+
+    fn push_video(&self, source: CaptureSource, frame: VideoFrame) {
+        let mut pending = self.pending_video.lock().expect("pending video");
+        if pending.insert(source, frame).is_none() && self.send(Command::VideoReady(source)).is_err() {
+            pending.remove(&source);
+        }
     }
 
     pub fn push_microphone_frame(&self, frame: PcmFrame) {
@@ -310,6 +312,8 @@ pub fn spawn(rt: tokio::runtime::Handle, sink: Arc<dyn AudioSink>) -> CallHandle
     // boundary even when it is `None`.
     let actor_slots = slots.clone();
     let actor_state = state_rx.clone();
+    let pending_video = PendingVideo::default();
+    let actor_video = pending_video.clone();
     thread::Builder::new()
         .name("sages-call".into())
         .spawn(move || {
@@ -317,6 +321,7 @@ pub fn spawn(rt: tokio::runtime::Handle, sink: Arc<dyn AudioSink>) -> CallHandle
                 state_tx,
                 state: actor_state,
                 slots: actor_slots,
+                pending_video: actor_video,
                 backend: None,
                 events: None,
                 tiles: None,
@@ -327,9 +332,10 @@ pub fn spawn(rt: tokio::runtime::Handle, sink: Arc<dyn AudioSink>) -> CallHandle
                 mixer: Arc::new(Mutex::new(AudioMixer::new(sink))),
                 levels: HashMap::new(),
                 active_speakers: Vec::new(),
+                reactions: HashMap::new(),
                 lifecycle: SessionLifecycle::default(),
                 diagnostics: Vec::new(),
-                redraw: None,
+                redraw: Default::default(),
                 capture_seen: Default::default(),
                 last_stale_check: Instant::now(),
             };
@@ -342,6 +348,7 @@ pub fn spawn(rt: tokio::runtime::Handle, sink: Arc<dyn AudioSink>) -> CallHandle
         commands,
         state: state_rx,
         slots,
+        pending_video,
     }
 }
 
@@ -454,6 +461,7 @@ struct Actor {
     state_tx: watch::Sender<CallState>,
     state: watch::Receiver<CallState>,
     slots: Arc<Mutex<HashMap<TileId, FrameSlot>>>,
+    pending_video: PendingVideo,
     backend: Option<Box<dyn CallBackend>>,
     events: Option<broadcast::Receiver<matrix_rtc_media::CallEvent>>,
     tiles: Option<watch::Receiver<matrix_rtc_media::TileRoster>>,
@@ -466,9 +474,10 @@ struct Actor {
     mixer: Arc<Mutex<AudioMixer>>,
     levels: HashMap<String, f32>,
     active_speakers: Vec<String>,
+    reactions: HashMap<String, (String, Instant)>,
     lifecycle: SessionLifecycle,
     diagnostics: Vec<Diagnostic>,
-    redraw: Option<Arc<dyn Fn() + Send + Sync>>,
+    redraw: Redraw,
     /// Which sources the host has pushed a captured frame for. A publication is
     /// only unmuted once there is something to send — unmuting first opens a
     /// hot-mic and hot-camera window.
@@ -506,7 +515,7 @@ impl Actor {
                     break;
                 }
             }
-            if stopping {
+            if stopping || rx.is_closed() {
                 break;
             }
 
@@ -690,6 +699,32 @@ impl Actor {
                 let _ = reply.send(result);
                 true
             }
+            Command::SetHandRaised(raised, reply) => {
+                let result = match &self.backend {
+                    Some(backend) => backend.set_hand_raised(raised).await,
+                    None => Err(CallError::NotJoined),
+                };
+                self.after(&result);
+                let _ = reply.send(result);
+                true
+            }
+            Command::SendReaction(emoji, name, reply) => {
+                let result = match &self.backend {
+                    Some(backend) => backend.send_reaction(&emoji, &name).await,
+                    None => Err(CallError::NotJoined),
+                };
+                if result.is_ok() {
+                    let own = self.state.borrow().members.iter()
+                        .find(|member| member.is_local)
+                        .map(|member| member.member_id.clone());
+                    if let Some(own) = own {
+                        self.reactions.insert(own, (emoji, Instant::now()));
+                    }
+                }
+                self.after(&result);
+                let _ = reply.send(result);
+                true
+            }
             Command::SetRenderHint { tile, hint } => {
                 let constraints = crate::backend::constraint_for(hint, &self.lifecycle);
                 if let Some(backend) = self.backend.as_ref() {
@@ -697,19 +732,15 @@ impl Actor {
                 }
                 true
             }
-            Command::VideoFor(tile, reply) => {
-                let slot = self
-                    .slots
-                    .lock()
-                    .await
-                    .entry(tile.clone())
-                    .or_insert_with(FrameSlot::new)
-                    .clone();
-                let _ = reply.send(TileVideo { id: tile, slot });
-                true
-            }
             Command::PushCapture { source, payload } => {
                 self.push_capture(source, payload);
+                true
+            }
+            Command::VideoReady(source) => {
+                let frame = self.pending_video.lock().expect("pending video").remove(&source);
+                if let Some(frame) = frame {
+                    self.push_capture(source, CapturePayload::Video(frame));
+                }
                 true
             }
             Command::SetLifecycle(lifecycle) => {
@@ -717,7 +748,7 @@ impl Actor {
                 true
             }
             Command::SetRedraw(redraw) => {
-                self.redraw = Some(redraw);
+                *self.redraw.borrow_mut() = Some(redraw);
                 true
             }
             Command::Shutdown(reply) => {
@@ -794,7 +825,9 @@ impl Actor {
         self.status = None;
         self.levels.clear();
         self.active_speakers.clear();
+        self.reactions.clear();
         self.capture_seen.lock().expect("capture seen").clear();
+        self.pending_video.lock().expect("pending video").clear();
         self.slots.lock().await.clear();
         self.mixer.lock().await.reset();
 
@@ -958,6 +991,9 @@ impl Actor {
     fn apply_event(&mut self, event: matrix_rtc_media::CallEvent) {
         use matrix_rtc_media::CallEvent as E;
         match event {
+            E::Reaction { member_id, emoji, .. } => {
+                self.reactions.insert(member_id, (emoji, Instant::now()));
+            }
             E::ActiveSpeakers { speakers } => {
                 self.levels = speakers
                     .iter()
@@ -1008,6 +1044,7 @@ impl Actor {
             state.local = LocalMediaState::default();
             state.audio_levels.clear();
             state.active_speakers.clear();
+            state.reactions.clear();
             self.merge_pending_diagnostics(&mut state);
             let _ = self.state_tx.send_replace(state);
             return;
@@ -1027,11 +1064,23 @@ impl Actor {
             self.publications.state(),
             std::mem::take(&mut self.diagnostics),
         );
+        self.reactions.retain(|id, (_, received)| {
+            received.elapsed() < Duration::from_secs(3) && state.member(id).is_some()
+        });
+        state.reactions = self.reactions.iter()
+            .map(|(id, (emoji, _))| (id.clone(), emoji.clone()))
+            .collect();
 
         self.reconcile_pumps(&state);
         self.note_stale_tiles(&mut state);
 
-        let _ = self.state_tx.send_replace(state);
+        self.state_tx.send_if_modified(|previous| {
+            if *previous == state {
+                return false;
+            }
+            *previous = state;
+            true
+        });
     }
 
     /// Publish what has been noted since the last snapshot, into a state that
@@ -1245,11 +1294,13 @@ async fn pump_audio(
     mixer.lock().await.forget(&member_id);
 }
 
+type Redraw = std::rc::Rc<std::cell::RefCell<Option<Arc<dyn Fn() + Send + Sync>>>>;
+
 /// One remote video stream into one tile's slot, until it stops.
 async fn pump_video(
     track: Arc<dyn matrix_rtc_media::RemoteTrackHandle>,
     slot: FrameSlot,
-    redraw: Option<Arc<dyn Fn() + Send + Sync>>,
+    redraw: Redraw,
 ) {
     let Some(mut frames) = track.video_frames() else {
         tracing::warn!("remote video track exposes no video frames");
@@ -1262,7 +1313,7 @@ async fn pump_video(
             continue;
         }
         slot.publish(converted);
-        if let Some(redraw) = redraw.as_ref() {
+        if let Some(redraw) = redraw.borrow().as_ref() {
             redraw();
         }
     }
