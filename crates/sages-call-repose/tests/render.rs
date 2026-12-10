@@ -6,8 +6,8 @@
 //! that letterboxes a screen share, or a hint that asks for 0x0, looks like a
 //! network problem rather than a maths one.
 
-use sages_call_repose::render_hint;
 use repose_core::Rect;
+use sages_call_repose::render_hint;
 
 fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
     Rect { x, y, w, h }
@@ -24,10 +24,7 @@ fn a_wide_video_in_a_square_tile_letterboxes() {
     assert_eq!(fitted.w, tile.w, "the video fills the tile's width");
     assert!(fitted.h < tile.h, "and is shorter than the tile");
     assert_eq!(fitted.h, 400.0 * 480.0 / 640.0);
-    assert!(
-        (fitted.x - tile.x).abs() < 0.01,
-        "no horizontal bar"
-    );
+    assert!((fitted.x - tile.x).abs() < 0.01, "no horizontal bar");
     assert!(
         (fitted.y - (tile.y + (tile.h - fitted.h) / 2.0)).abs() < 0.01,
         "and is centred vertically"
@@ -140,7 +137,10 @@ fn a_tile_keeps_its_colour_across_recomposition() {
     // time the state updates and the grid looks like it is flickering.
     let first = sages_call_repose::placeholder_colour("!abc:example.org");
     for _ in 0..8 {
-        assert_eq!(sages_call_repose::placeholder_colour("!abc:example.org"), first);
+        assert_eq!(
+            sages_call_repose::placeholder_colour("!abc:example.org"),
+            first
+        );
     }
     assert_ne!(
         sages_call_repose::placeholder_colour("!other:example.org"),

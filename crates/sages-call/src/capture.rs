@@ -237,7 +237,10 @@ impl AudioMixer {
             resampler.in_channels = frame.channels;
         }
         let samples = to_sink_layout(frame, self.format.channels.max(1));
-        self.pending.entry(member_id.to_owned()).or_default().extend(samples);
+        self.pending
+            .entry(member_id.to_owned())
+            .or_default()
+            .extend(samples);
     }
 
     /// Mix everything queued and hand it to the sink. Returns the number of

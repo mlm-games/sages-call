@@ -137,15 +137,13 @@ impl VideoFrame {
         // sentinel width 0 is skipped below, and `planes.len()` was already
         // checked against the format.
         let planes_needed: [(usize, u32, u32); 3] = match self.format {
-            PixelFormat::I420 => [
-                (0, self.width, self.height),
-                (1, cw, ch),
-                (2, cw, ch),
-            ],
+            PixelFormat::I420 => [(0, self.width, self.height), (1, cw, ch), (2, cw, ch)],
             PixelFormat::Nv12 => [(0, self.width, self.height), (1, cw, ch), (2, 0, 0)],
         };
         for (index, (_, w, h)) in planes_needed.iter().enumerate() {
-            let Some(plane) = self.planes.get(index) else { continue };
+            let Some(plane) = self.planes.get(index) else {
+                continue;
+            };
             let (w, h) = (*w, *h);
             if w == 0 {
                 continue;

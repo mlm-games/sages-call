@@ -150,10 +150,7 @@ pub trait CallBackend {
     /// Retract a publication. Distinct from dropping the handle: a publication
     /// persists until it is explicitly retracted or the connection ends, so a
     /// screen share that is merely *muted* leaves peers rendering an empty tile.
-    async fn unpublish(
-        &self,
-        handle: Arc<dyn LocalTrackHandle>,
-    ) -> Result<(), CallError>;
+    async fn unpublish(&self, handle: Arc<dyn LocalTrackHandle>) -> Result<(), CallError>;
 
     /// Mute or unmute a publication. Synchronous at the transport, so this is
     /// too: a mute must not be able to fail halfway and leave the UI showing one
@@ -203,9 +200,7 @@ pub async fn slot_for(
 /// their microphone is still live — iterating tiles would leave every audio-only
 /// participant silent, which is invisible in a two-party test and constant in a
 /// group call.
-pub fn wanted_streams(
-    state: &crate::state::CallState,
-) -> Vec<(String, MediaStreamKind)> {
+pub fn wanted_streams(state: &crate::state::CallState) -> Vec<(String, MediaStreamKind)> {
     let mut wanted: Vec<(String, MediaStreamKind)> = Vec::new();
     for member in state.members.iter().filter(|m| !m.is_local) {
         for stream in &member.streams {
@@ -230,10 +225,7 @@ pub fn is_renderable(kind: MediaStreamKind) -> bool {
 
 /// Whether a stream produces video frames.
 pub fn is_video(kind: MediaStreamKind) -> bool {
-    matches!(
-        kind,
-        MediaStreamKind::Camera | MediaStreamKind::ScreenShare
-    )
+    matches!(kind, MediaStreamKind::Camera | MediaStreamKind::ScreenShare)
 }
 
 /// The constraint to apply to a tile, given what the UI last reported and what

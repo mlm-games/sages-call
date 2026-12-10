@@ -102,8 +102,13 @@ impl FakeBackend {
 
     /// Which local streams are published right now.
     pub fn published_streams(&self) -> Vec<MediaStreamKind> {
-        let mut kinds: Vec<MediaStreamKind> =
-            self.published.lock().expect("published").keys().copied().collect();
+        let mut kinds: Vec<MediaStreamKind> = self
+            .published
+            .lock()
+            .expect("published")
+            .keys()
+            .copied()
+            .collect();
         kinds.sort();
         kinds
     }
@@ -177,7 +182,9 @@ impl FakeBackend {
                     level: 0.8,
                 })
                 .collect();
-            let _ = self.events.send(CallEvent::ActiveSpeakers { speakers: levels });
+            let _ = self
+                .events
+                .send(CallEvent::ActiveSpeakers { speakers: levels });
         }
     }
 
@@ -193,19 +200,18 @@ impl FakeBackend {
 
     /// Simulate the engine reporting a refused media key.
     pub fn report_refused_key(&self, member_id: &str) {
-        let _ = self
-            .events
-            .send(CallEvent::KeyDiscarded {
-                member_id: member_id.to_owned(),
-                key_index: Some(0),
-                sender_user_id: Some("@fake0:example.org".to_owned()),
-                sender_device_id: Some("FAKE0".to_owned()),
-                reason: matrix_rtc_core::KeyRejection::SenderNotConfirmed,
-            });
+        let _ = self.events.send(CallEvent::KeyDiscarded {
+            member_id: member_id.to_owned(),
+            key_index: Some(0),
+            sender_user_id: Some("@fake0:example.org".to_owned()),
+            sender_device_id: Some("FAKE0".to_owned()),
+            reason: matrix_rtc_core::KeyRejection::SenderNotConfirmed,
+        });
     }
 
     fn rebuild_tiles(&mut self) {
-        let tiles = crate::media::derive_tiles(&self.participants, &HashSet::new(), &HashSet::new());
+        let tiles =
+            crate::media::derive_tiles(&self.participants, &HashSet::new(), &HashSet::new());
         let _ = self
             .tiles
             .send_replace(crate::media::roster_from(&tiles, &self.participants));
@@ -252,7 +258,10 @@ impl CallBackend for FakeBackend {
         member_id: &str,
         kind: MediaStreamKind,
     ) -> Option<Arc<dyn RemoteTrackHandle>> {
-        let member = self.participants.iter().find(|p| p.member_id == member_id)?;
+        let member = self
+            .participants
+            .iter()
+            .find(|p| p.member_id == member_id)?;
         // A member publishing no such stream is in the roster but has no track.
         // This is the normal "they have their camera off" case, not an error.
         if !member.streams.iter().any(|s| s.kind == kind) {
@@ -288,23 +297,17 @@ impl CallBackend for FakeBackend {
         Ok(track)
     }
 
-    async fn unpublish(
-        &self,
-        handle: Arc<dyn LocalTrackHandle>,
-    ) -> Result<(), CallError> {
+    async fn unpublish(&self, handle: Arc<dyn LocalTrackHandle>) -> Result<(), CallError> {
         if !self.joined {
             return Err(CallError::NotJoined);
         }
-        handle.unpublish().await.map_err(|e| {
-            CallError::classify_engine_error(&e.to_string())
-        })
+        handle
+            .unpublish()
+            .await
+            .map_err(|e| CallError::classify_engine_error(&e.to_string()))
     }
 
-    fn mute(
-        &self,
-        handle: &Arc<dyn LocalTrackHandle>,
-        muted: bool,
-    ) -> Result<(), CallError> {
+    fn mute(&self, handle: &Arc<dyn LocalTrackHandle>, muted: bool) -> Result<(), CallError> {
         if !self.joined {
             return Err(CallError::NotJoined);
         }
@@ -319,10 +322,11 @@ impl CallBackend for FakeBackend {
         kind: MediaStreamKind,
         constraints: MediaConstraints,
     ) {
-        self.constraints
-            .lock()
-            .expect("constraints")
-            .push((member_id.to_owned(), kind, constraints));
+        self.constraints.lock().expect("constraints").push((
+            member_id.to_owned(),
+            kind,
+            constraints,
+        ));
     }
 
     fn set_lifecycle(&self, lifecycle: &SessionLifecycle) {
@@ -388,7 +392,9 @@ impl RemoteTrackHandle for FakeTrack {
         self.kind
     }
 
-    fn video_frames(&self) -> Option<matrix_rtc_media::transport::FrameStream<'static, VideoFrame>> {
+    fn video_frames(
+        &self,
+    ) -> Option<matrix_rtc_media::transport::FrameStream<'static, VideoFrame>> {
         if self.kind == MediaStreamKind::Microphone {
             return None;
         }
@@ -440,7 +446,9 @@ impl RemoteTrackHandle for FakeTrack {
         )))
     }
 
-    fn audio_frames(&self) -> Option<matrix_rtc_media::transport::FrameStream<'static, AudioFrame>> {
+    fn audio_frames(
+        &self,
+    ) -> Option<matrix_rtc_media::transport::FrameStream<'static, AudioFrame>> {
         if self.kind != MediaStreamKind::Microphone {
             return None;
         }
@@ -526,7 +534,10 @@ impl LocalTrackHandle for FakeLocalTrack {
         Ok(())
     }
 
-    async fn capture_audio(&self, frame: AudioFrame) -> Result<(), matrix_rtc_media::TransportError> {
+    async fn capture_audio(
+        &self,
+        frame: AudioFrame,
+    ) -> Result<(), matrix_rtc_media::TransportError> {
         self.push_audio(frame);
         Ok(())
     }
@@ -592,13 +603,14 @@ pub fn colour_bars(width: u32, height: u32, elapsed_ms: u64, seed: u8) -> VideoF
 
 /// A standalone colour-bar frame in Sages' own type, for renderer tests that do
 /// not want the engine's `VideoFrame` at all.
-pub fn colour_bar_frame(width: u32, height: u32, elapsed_ms: u64, seed: u8) -> crate::frame::VideoFrame {
+pub fn colour_bar_frame(
+    width: u32,
+    height: u32,
+    elapsed_ms: u64,
+    seed: u8,
+) -> crate::frame::VideoFrame {
     let engine = colour_bars(width, height, elapsed_ms, seed);
-    crate::media::video_frame(
-        engine.buffer,
-        engine.rotation,
-        engine.timestamp_us,
-    )
+    crate::media::video_frame(engine.buffer, engine.rotation, engine.timestamp_us)
 }
 
 /// The roster: our own membership, then N fake members. One has no camera (so the

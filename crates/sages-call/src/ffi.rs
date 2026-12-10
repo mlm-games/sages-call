@@ -349,12 +349,14 @@ pub fn frame_to_rgba(frame: &VideoFrame) -> Result<Vec<u8>, crate::frame::FrameE
     let height = frame.height as usize;
 
     let (y_plane, uv_planes): (Option<&Plane>, Vec<&Plane>) = match frame.format {
-        PixelFormat::I420 => {
-            (frame.planes.first(), frame.planes.iter().skip(1).take(2).collect())
-        }
-        PixelFormat::Nv12 => {
-            (frame.planes.first(), frame.planes.iter().skip(1).take(1).collect())
-        }
+        PixelFormat::I420 => (
+            frame.planes.first(),
+            frame.planes.iter().skip(1).take(2).collect(),
+        ),
+        PixelFormat::Nv12 => (
+            frame.planes.first(),
+            frame.planes.iter().skip(1).take(1).collect(),
+        ),
     };
     let y_plane = y_plane.expect("validated above");
 
@@ -594,7 +596,9 @@ impl FfiCallConfig {
             livekit_service_url_fallback: self.livekit_service_url_fallback,
             element_call_compat: match self.element_call_compat {
                 FfiElementCallCompat::Off => crate::backend::ElementCallCompat::Off,
-                FfiElementCallCompat::StickyEvents => crate::backend::ElementCallCompat::StickyEvents,
+                FfiElementCallCompat::StickyEvents => {
+                    crate::backend::ElementCallCompat::StickyEvents
+                }
                 FfiElementCallCompat::StateEvents => crate::backend::ElementCallCompat::StateEvents,
             },
             sender_verification: if self.require_cross_signed_sender {
@@ -736,7 +740,9 @@ pub struct FfiCall {
     /// Resolved tile slots, filled by [`Self::observe`] and [`Self::ensure_tile`].
     /// Cached here so the render loop can poll pixels synchronously instead of
     /// scheduling a future per frame.
-    slots: Arc<std::sync::Mutex<std::collections::HashMap<crate::state::TileId, crate::frame::FrameSlot>>>,
+    slots: Arc<
+        std::sync::Mutex<std::collections::HashMap<crate::state::TileId, crate::frame::FrameSlot>>,
+    >,
 }
 
 fn empty_snapshot() -> FfiFrameSnapshot {
@@ -815,7 +821,6 @@ pub async fn open_call(
 
 #[uniffi::export]
 impl FfiCall {
-
     /// Leave. Sends the Matrix leave and releases every publication.
     pub async fn leave(&self) -> Result<(), FfiCallError> {
         self.inner.leave().await.map_err(FfiCallError::from)
@@ -848,7 +853,9 @@ impl FfiCall {
     /// Hand a captured camera frame to the call. The host owns the camera; this
     /// crate only routes what it is given.
     pub fn push_camera_frame(&self, frame: FfiVideoFrame) -> Result<(), FfiCallError> {
-        let frame = frame.into_rust().map_err(|e| FfiCallError::Failed(e.to_string()))?;
+        let frame = frame
+            .into_rust()
+            .map_err(|e| FfiCallError::Failed(e.to_string()))?;
         self.inner.push_camera_frame(frame);
         Ok(())
     }
@@ -856,7 +863,9 @@ impl FfiCall {
     /// Hand captured screen pixels to the call. Android reaches these through
     /// `MediaProjection`, desktop through a PipeWire portal.
     pub fn push_screen_frame(&self, frame: FfiVideoFrame) -> Result<(), FfiCallError> {
-        let frame = frame.into_rust().map_err(|e| FfiCallError::Failed(e.to_string()))?;
+        let frame = frame
+            .into_rust()
+            .map_err(|e| FfiCallError::Failed(e.to_string()))?;
         self.inner.push_screen_frame(frame);
         Ok(())
     }
@@ -971,7 +980,9 @@ impl FfiCall {
         observer: Option<Arc<dyn FfiCallObserver>>,
         redraw: Option<Arc<dyn FfiRedraw>>,
     ) {
-        let Some(rt) = RUNTIME.get().cloned() else { return };
+        let Some(rt) = RUNTIME.get().cloned() else {
+            return;
+        };
         let handle = self.inner.clone();
         let slots = self.slots.clone();
         rt.spawn(async move {

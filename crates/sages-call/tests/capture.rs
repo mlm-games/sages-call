@@ -4,7 +4,9 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use sages_call::capture::{AudioMixer, AudioSink, CaptureError, CaptureSource, PcmFrame, SinkFormat};
+use sages_call::capture::{
+    AudioMixer, AudioSink, CaptureError, CaptureSource, PcmFrame, SinkFormat,
+};
 use sages_call::{CallError, PcmFrame as PublicPcm};
 
 fn pcm(samples: Vec<i16>, rate: u32, channels: u16) -> PcmFrame {
@@ -38,7 +40,10 @@ impl AudioSink for Recorder {
     }
 
     fn write(&self, samples: &[i16]) -> Result<(), CaptureError> {
-        self.written.lock().expect("recorder").push(samples.to_vec());
+        self.written
+            .lock()
+            .expect("recorder")
+            .push(samples.to_vec());
         Ok(())
     }
 
@@ -188,7 +193,11 @@ fn a_stereo_stream_reaches_a_mono_sink_by_summing() {
 
     mixer.push("!a:example.org", &pcm(vec![100, 200, 300, 400], 48_000, 2));
     mixer.flush().expect("write");
-    assert_eq!(sink.writes()[0], vec![150, 350], "each pair becomes one sample");
+    assert_eq!(
+        sink.writes()[0],
+        vec![150, 350],
+        "each pair becomes one sample"
+    );
 }
 
 #[test]
@@ -231,7 +240,11 @@ fn resampling_is_continuous_across_chunks() {
     }
 
     let writes = sink.writes();
-    assert_eq!(writes.len(), 10, "one write per chunk, as the pump drives it");
+    assert_eq!(
+        writes.len(),
+        10,
+        "one write per chunk, as the pump drives it"
+    );
     let total: usize = writes.iter().map(|w| w.len()).sum();
     assert!(
         (total as f64 - 240.0).abs() < 24.0,
@@ -362,8 +375,7 @@ fn a_pcm_frame_converts_to_the_engine_without_reordering() {
     assert_eq!(converted.num_channels, 2);
     assert_eq!(converted.samples_per_channel, 2);
     assert_eq!(
-        converted.data,
-        frame.data,
+        converted.data, frame.data,
         "interleaving must survive the conversion untouched"
     );
 }
@@ -386,12 +398,9 @@ fn an_engine_audio_frame_converts_back_without_reordering() {
 
 #[test]
 fn a_capture_error_becomes_a_diagnostic_a_ui_can_name() {
-    let diagnostic = CallError::from(CaptureError::DeviceUnavailable("mic in use".into()))
-        .diagnostic();
-    assert_eq!(
-        diagnostic.kind,
-        sages_call::DiagnosticKind::MediaDevice
-    );
+    let diagnostic =
+        CallError::from(CaptureError::DeviceUnavailable("mic in use".into())).diagnostic();
+    assert_eq!(diagnostic.kind, sages_call::DiagnosticKind::MediaDevice);
     assert_eq!(diagnostic.severity, sages_call::state::Severity::Warning);
     assert!(diagnostic.message.contains("mic in use"));
 }

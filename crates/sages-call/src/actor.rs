@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use matrix_rtc_media::{MediaStreamKind, PublishOptions};
-use tokio::sync::{broadcast, mpsc, oneshot, watch, Mutex};
+use tokio::sync::{Mutex, broadcast, mpsc, oneshot, watch};
 
 // Same shape on both: `web_workers` re-exports `std::thread` on native, and
 // hands the actor a Web Worker on the web. The thread is not incidental — the
@@ -113,8 +113,7 @@ impl StartRequest {
 /// `Send` because the factory travels down the command channel from whichever
 /// thread the host called from. The `CallBackend` it returns need not be: it is
 /// built on the far side and stays on the actor's thread.
-pub type BackendFactory =
-    Box<dyn FnOnce(ConnectRequest) -> Box<dyn CallBackend> + Send + 'static>;
+pub type BackendFactory = Box<dyn FnOnce(ConnectRequest) -> Box<dyn CallBackend> + Send + 'static>;
 
 /// Commands into the actor. Everything that can fail replies on a `oneshot`, so
 /// a caller learns the outcome instead of assuming success — an optimistic
@@ -135,8 +134,14 @@ pub enum Command {
     SetScreenShare(bool, oneshot::Sender<Result<(), CallError>>),
     SetHandRaised(bool, oneshot::Sender<Result<(), CallError>>),
     SendReaction(String, String, oneshot::Sender<Result<(), CallError>>),
-    SetRenderHint { tile: TileId, hint: RenderHint },
-    PushCapture { source: CaptureSource, payload: CapturePayload },
+    SetRenderHint {
+        tile: TileId,
+        hint: RenderHint,
+    },
+    PushCapture {
+        source: CaptureSource,
+        payload: CapturePayload,
+    },
     VideoReady(CaptureSource),
     SetLifecycle(SessionLifecycle),
     SetRedraw(Arc<dyn Fn() + Send + Sync>),
@@ -173,12 +178,7 @@ impl CallHandle {
         request: StartRequest,
     ) -> Result<(), CallError> {
         let (tx, rx) = oneshot::channel();
-        self.send(Command::Start(
-            Box::new(make_backend),
-            intent,
-            request,
-            tx,
-        ))?;
+        self.send(Command::Start(Box::new(make_backend), intent, request, tx))?;
         rx.await.map_err(|_| stopped())?
     }
 
@@ -207,7 +207,8 @@ impl CallHandle {
     }
 
     pub async fn send_reaction(&self, emoji: &str, name: &str) -> Result<(), CallError> {
-        self.reply(|tx| Command::SendReaction(emoji.into(), name.into(), tx)).await
+        self.reply(|tx| Command::SendReaction(emoji.into(), name.into(), tx))
+            .await
     }
 
     /// Tell the engine how a tile is being rendered. Fire-and-forget: this is a
@@ -234,7 +235,9 @@ impl CallHandle {
 
     fn push_video(&self, source: CaptureSource, frame: VideoFrame) {
         let mut pending = self.pending_video.lock().expect("pending video");
-        if pending.insert(source, frame).is_none() && self.send(Command::VideoReady(source)).is_err() {
+        if pending.insert(source, frame).is_none()
+            && self.send(Command::VideoReady(source)).is_err()
+        {
             pending.remove(&source);
         }
     }
@@ -376,9 +379,7 @@ impl Publications {
     /// What the UI shows: whether each source is currently sending. A published
     /// but muted stream reports `false`, which is what "switched off" means.
     fn state(&self) -> LocalMediaState {
-        let on = |publication: &Option<Publication>| {
-            publication.as_ref().is_some_and(|p| p.on)
-        };
+        let on = |publication: &Option<Publication>| publication.as_ref().is_some_and(|p| p.on);
         LocalMediaState {
             microphone_enabled: on(&self.microphone),
             camera_enabled: on(&self.camera),
@@ -389,7 +390,10 @@ impl Publications {
         }
     }
 
-    fn for_source(&self, source: CaptureSource) -> Option<Arc<dyn matrix_rtc_media::LocalTrackHandle>> {
+    fn for_source(
+        &self,
+        source: CaptureSource,
+    ) -> Option<Arc<dyn matrix_rtc_media::LocalTrackHandle>> {
         let publication = match source {
             CaptureSource::Camera => self.camera.as_ref(),
             CaptureSource::ScreenShare => self.screen.as_ref(),
@@ -415,7 +419,12 @@ impl Publications {
         }
     }
 
-    fn set(&mut self, source: CaptureSource, handle: Arc<dyn matrix_rtc_media::LocalTrackHandle>, on: bool) {
+    fn set(
+        &mut self,
+        source: CaptureSource,
+        handle: Arc<dyn matrix_rtc_media::LocalTrackHandle>,
+        on: bool,
+    ) {
         let slot = Publication { handle, on };
         match source {
             CaptureSource::Camera => self.camera = Some(slot),
@@ -623,7 +632,9 @@ impl Actor {
 
     /// Whether the engine's roster has moved since the last snapshot.
     fn check_tiles_changed(&mut self) {
-        let Some(tiles) = self.tiles.as_ref() else { return };
+        let Some(tiles) = self.tiles.as_ref() else {
+            return;
+        };
         if tiles.has_changed().is_err() {
             // The engine is gone. Commands keep working, so a redial can start a
             // fresh subscription.
@@ -666,7 +677,11 @@ impl Actor {
             }
             Command::SetMicrophone(enabled, reply) => {
                 let result = self
-                    .set_publication(CaptureSource::Microphone, enabled, PublishOptions::microphone())
+                    .set_publication(
+                        CaptureSource::Microphone,
+                        enabled,
+                        PublishOptions::microphone(),
+                    )
                     .await;
                 self.after(&result);
                 let _ = reply.send(result);
@@ -677,10 +692,7 @@ impl Actor {
                     .set_publication(
                         CaptureSource::Camera,
                         enabled,
-                        video_options(
-                            cfg!(feature = "matrixrtc"),
-                            PublishOptions::camera,
-                        ),
+                        video_options(cfg!(feature = "matrixrtc"), PublishOptions::camera),
                     )
                     .await;
                 self.after(&result);
@@ -714,7 +726,11 @@ impl Actor {
                     None => Err(CallError::NotJoined),
                 };
                 if result.is_ok() {
-                    let own = self.state.borrow().members.iter()
+                    let own = self
+                        .state
+                        .borrow()
+                        .members
+                        .iter()
                         .find(|member| member.is_local)
                         .map(|member| member.member_id.clone());
                     if let Some(own) = own {
@@ -737,7 +753,11 @@ impl Actor {
                 true
             }
             Command::VideoReady(source) => {
-                let frame = self.pending_video.lock().expect("pending video").remove(&source);
+                let frame = self
+                    .pending_video
+                    .lock()
+                    .expect("pending video")
+                    .remove(&source);
                 if let Some(frame) = frame {
                     self.push_capture(source, CapturePayload::Video(frame));
                 }
@@ -906,10 +926,14 @@ impl Actor {
     fn settle_pending_publications(&mut self) {
         let ready: Vec<CaptureSource> = {
             let seen = self.capture_seen.lock().expect("capture seen");
-            [CaptureSource::Microphone, CaptureSource::Camera, CaptureSource::ScreenShare]
-                .into_iter()
-                .filter(|source| seen.contains(source) && self.publications.is_pending(*source))
-                .collect()
+            [
+                CaptureSource::Microphone,
+                CaptureSource::Camera,
+                CaptureSource::ScreenShare,
+            ]
+            .into_iter()
+            .filter(|source| seen.contains(source) && self.publications.is_pending(*source))
+            .collect()
         };
         for source in ready {
             let Some(handle) = self.publications.for_source(source) else {
@@ -926,7 +950,10 @@ impl Actor {
     }
 
     fn push_capture(&mut self, source: CaptureSource, payload: CapturePayload) {
-        self.capture_seen.lock().expect("capture seen").insert(source);
+        self.capture_seen
+            .lock()
+            .expect("capture seen")
+            .insert(source);
         let Some(handle) = self.publications.for_source(source) else {
             // Nothing published for this source: the host is pushing frames for a
             // stream that is off. Dropping is correct — the state the UI shows is
@@ -937,7 +964,9 @@ impl Actor {
             CapturePayload::Video(frame) => {
                 // `capture_video` is synchronous and latest-frame-wins, so this is
                 // safe inline: no await, no unbounded buffering.
-                let Some(buffer) = crate::media::to_i420_buffer(&frame) else { return };
+                let Some(buffer) = crate::media::to_i420_buffer(&frame) else {
+                    return;
+                };
                 let _ = handle.capture_video(matrix_rtc_media::VideoFrame {
                     buffer,
                     rotation: crate::media::to_video_rotation(frame.rotation),
@@ -991,7 +1020,9 @@ impl Actor {
     fn apply_event(&mut self, event: matrix_rtc_media::CallEvent) {
         use matrix_rtc_media::CallEvent as E;
         match event {
-            E::Reaction { member_id, emoji, .. } => {
+            E::Reaction {
+                member_id, emoji, ..
+            } => {
                 self.reactions.insert(member_id, (emoji, Instant::now()));
             }
             E::ActiveSpeakers { speakers } => {
@@ -1067,7 +1098,9 @@ impl Actor {
         self.reactions.retain(|id, (_, received)| {
             received.elapsed() < Duration::from_secs(3) && state.member(id).is_some()
         });
-        state.reactions = self.reactions.iter()
+        state.reactions = self
+            .reactions
+            .iter()
             .map(|(id, (emoji, _))| (id.clone(), emoji.clone()))
             .collect();
 
@@ -1207,8 +1240,6 @@ impl Actor {
         self.levels.clear();
         self.active_speakers.clear();
     }
-
-    
 
     fn after(&mut self, result: &Result<(), CallError>) {
         if let Err(error) = result {

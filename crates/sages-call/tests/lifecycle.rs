@@ -8,13 +8,13 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use sages_call::capture::{SinkFormat, PcmFrame};
+use matrix_rtc_media::{MediaStreamKind, PublishOptions, VideoSourceConfig};
+use sages_call::capture::{PcmFrame, SinkFormat};
 use sages_call::fake::FakeConfig;
 use sages_call::{
     CallHandle, CallIntent, CallState, ConnectionState, DiagnosticKind, SessionLifecycle,
     StartRequest,
 };
-use matrix_rtc_media::{MediaStreamKind, PublishOptions, VideoSourceConfig};
 
 const PATIENCE: Duration = Duration::from_secs(5);
 const TICK: Duration = Duration::from_millis(20);
@@ -59,12 +59,7 @@ impl Watched {
     {
         let start = Instant::now();
         loop {
-            let state = self
-                .state
-                .lock()
-                .expect("call state")
-                .borrow()
-                .clone();
+            let state = self.state.lock().expect("call state").borrow().clone();
             if check(&state) {
                 return state;
             }
@@ -115,8 +110,12 @@ async fn a_connected_call_reports_a_ranked_roster() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn starting_the_microphone_publishes_it_muted() {
     let call = Watched::new(fake(FakeConfig::default()).await);
-    call.handle().set_microphone_enabled(true).await.expect("mic on");
-    call.handle().push_microphone_frame(PcmFrame::new(vec![0; 480], 48_000, 1));
+    call.handle()
+        .set_microphone_enabled(true)
+        .await
+        .expect("mic on");
+    call.handle()
+        .push_microphone_frame(PcmFrame::new(vec![0; 480], 48_000, 1));
     let state = call
         .eventually("the microphone to be published", |state| {
             state.local.microphone_enabled
@@ -132,7 +131,10 @@ async fn a_microphone_stays_muted_until_it_has_something_to_send() {
     // pushed audio. Unmuting first is a hot-mic window: remote peers hear whatever
     // was already in the capture buffer.
     let call = Watched::new(fake(FakeConfig::default()).await);
-    call.handle().set_microphone_enabled(true).await.expect("mic on");
+    call.handle()
+        .set_microphone_enabled(true)
+        .await
+        .expect("mic on");
 
     tokio::time::sleep(Duration::from_millis(200)).await;
     let state = call.eventually("a settled state", |_| true).await;
@@ -141,7 +143,8 @@ async fn a_microphone_stays_muted_until_it_has_something_to_send() {
         "no audio has been pushed, so the mic must still be muted"
     );
 
-    call.handle().push_microphone_frame(PcmFrame::new(vec![0; 480], 48_000, 1));
+    call.handle()
+        .push_microphone_frame(PcmFrame::new(vec![0; 480], 48_000, 1));
     let state = call
         .eventually("the microphone to unmute once audio arrives", |state| {
             state.local.microphone_enabled
@@ -159,15 +162,24 @@ async fn turning_the_camera_off_keeps_the_publication_and_mutes_it() {
     // The publication only unmutes once a frame has been captured, so the toggle
     // is followed by a push: a camera that unmutes before its first frame is the
     // hot-camera window this exists to prevent.
-    call.handle().set_camera_enabled(true).await.expect("camera on");
-    call.handle().push_camera_frame(sages_call::fake::colour_bar_frame(320, 180, 0, 1));
-    call.eventually("the camera to be published", |state| state.local.camera_enabled).await;
-
-    call.handle().set_camera_enabled(false).await.expect("camera off");
-    let state = call.eventually("the camera to be off", |state| {
-        !state.local.camera_enabled
+    call.handle()
+        .set_camera_enabled(true)
+        .await
+        .expect("camera on");
+    call.handle()
+        .push_camera_frame(sages_call::fake::colour_bar_frame(320, 180, 0, 1));
+    call.eventually("the camera to be published", |state| {
+        state.local.camera_enabled
     })
     .await;
+
+    call.handle()
+        .set_camera_enabled(false)
+        .await
+        .expect("camera off");
+    let state = call
+        .eventually("the camera to be off", |state| !state.local.camera_enabled)
+        .await;
     assert!(!state.local.camera_enabled);
     call.handle().leave().await.expect("leave");
 }
@@ -177,19 +189,28 @@ async fn turning_a_screen_share_off_retracts_it() {
     // A share has no "off" state: a muted one leaves peers rendering an empty tile
     // until it times out, which reads as a broken call rather than a finished share.
     let call = Watched::new(fake(FakeConfig::default()).await);
-    call.handle().set_screen_share_enabled(true).await.expect("share on");
-    call.handle().push_screen_frame(sages_call::fake::colour_bar_frame(640, 360, 0, 2));
-    let state = call.eventually("the share to be published", |state| {
-        state.local.screen_share_enabled
-    })
-    .await;
+    call.handle()
+        .set_screen_share_enabled(true)
+        .await
+        .expect("share on");
+    call.handle()
+        .push_screen_frame(sages_call::fake::colour_bar_frame(640, 360, 0, 2));
+    let state = call
+        .eventually("the share to be published", |state| {
+            state.local.screen_share_enabled
+        })
+        .await;
     assert!(state.local.is_screen_sharing);
 
-    call.handle().set_screen_share_enabled(false).await.expect("share off");
-    let state = call.eventually("the share to be retracted", |state| {
-        !state.local.screen_share_enabled && !state.local.is_screen_sharing
-    })
-    .await;
+    call.handle()
+        .set_screen_share_enabled(false)
+        .await
+        .expect("share off");
+    let state = call
+        .eventually("the share to be retracted", |state| {
+            !state.local.screen_share_enabled && !state.local.is_screen_sharing
+        })
+        .await;
     assert!(!state.local.is_screen_sharing);
     call.handle().leave().await.expect("leave");
 }
@@ -199,9 +220,9 @@ async fn pushed_frames_reach_the_publication_handle() {
     // The publish path is push-based: nothing is *sent* until the host's frames
     // land. Asserted against the backend, which is where the transport would see
     // it — asserting against our own state would only prove we set a flag.
+    use sages_call::ConnectRequest;
     use sages_call::backend::CallBackend;
     use sages_call::frame::{PixelFormat, Plane, Rotation};
-    use sages_call::ConnectRequest;
 
     let mut backend = sages_call::fake::FakeBackend::new(FakeConfig::default());
     let runtime = tokio::runtime::Handle::current();
@@ -264,8 +285,10 @@ async fn pushing_frames_for_an_off_stream_is_not_an_error() {
     // A host may still be draining its capture buffer after a mute. Queueing those
     // frames for a stream nobody consumes is how a mute turns into memory growth.
     let call = Watched::new(fake(FakeConfig::default()).await);
-    call.handle().push_camera_frame(sages_call::fake::colour_bar_frame(320, 180, 0, 1));
-    call.handle().push_microphone_frame(PcmFrame::new(vec![0; 480], 48_000, 1));
+    call.handle()
+        .push_camera_frame(sages_call::fake::colour_bar_frame(320, 180, 0, 1));
+    call.handle()
+        .push_microphone_frame(PcmFrame::new(vec![0; 480], 48_000, 1));
     tokio::time::sleep(Duration::from_millis(100)).await;
     call.handle().leave().await.expect("leave");
 }
@@ -274,7 +297,10 @@ async fn pushing_frames_for_an_off_stream_is_not_an_error() {
 async fn leaving_is_idempotent_and_returns_to_idle() {
     let call = Watched::new(fake(FakeConfig::default()).await);
     call.handle().leave().await.expect("first leave");
-    call.handle().leave().await.expect("second leave is a no-op");
+    call.handle()
+        .leave()
+        .await
+        .expect("second leave is a no-op");
     call.eventually("the call to be idle", |state| {
         state.connection == ConnectionState::Idle
     })
@@ -284,17 +310,24 @@ async fn leaving_is_idempotent_and_returns_to_idle() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn leaving_clears_the_publications_and_the_roster() {
     let call = Watched::new(fake(FakeConfig::default()).await);
-    call.handle().set_microphone_enabled(true).await.expect("mic on");
-    call.handle().set_camera_enabled(true).await.expect("camera on");
+    call.handle()
+        .set_microphone_enabled(true)
+        .await
+        .expect("mic on");
+    call.handle()
+        .set_camera_enabled(true)
+        .await
+        .expect("camera on");
     call.handle().leave().await.expect("leave");
 
-    let state = call.eventually("the call to be empty", |state| {
-        state.tiles.is_empty()
-            && state.members.is_empty()
-            && !state.local.microphone_enabled
-            && !state.local.camera_enabled
-    })
-    .await;
+    let state = call
+        .eventually("the call to be empty", |state| {
+            state.tiles.is_empty()
+                && state.members.is_empty()
+                && !state.local.microphone_enabled
+                && !state.local.camera_enabled
+        })
+        .await;
     assert!(state.tiles.is_empty());
     assert!(!state.local.camera_enabled);
 }
@@ -302,13 +335,7 @@ async fn leaving_clears_the_publications_and_the_roster() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_tile_receives_pixels_and_they_advance_the_generation() {
     let handle = fake(FakeConfig::default()).await;
-    let tile = handle
-        .state()
-        .tiles
-        .first()
-        .expect("a tile")
-        .id
-        .clone();
+    let tile = handle.state().tiles.first().expect("a tile").id.clone();
 
     let slot = handle.video_for(tile.clone()).await.slot;
     // The fake backend's stream is endless, so a frame should arrive on its own.
@@ -326,7 +353,6 @@ async fn a_tile_receives_pixels_and_they_advance_the_generation() {
         generation > 0,
         "the slot reports a generation, which is what lets a renderer skip the upload"
     );
-
 
     let first = generation;
     // Longer than the fake's 33 ms frame interval: a shorter wait would race the
@@ -393,9 +419,7 @@ async fn a_second_start_on_a_joined_call_is_refused() {
     let again = call
         .handle()
         .start(
-            |_request| {
-                Box::new(sages_call::fake::FakeBackend::new(FakeConfig::default()))
-            },
+            |_request| Box::new(sages_call::fake::FakeBackend::new(FakeConfig::default())),
             CallIntent::JoinExisting,
             StartRequest::join_existing(),
         )
@@ -412,12 +436,9 @@ async fn a_call_can_be_redialled_on_the_same_handle() {
     // The network-change path: leave, then join again without a new handle.
     let call = Watched::new(fake(FakeConfig::default()).await);
     call.handle().leave().await.expect("leave");
-    call
-        .handle()
+    call.handle()
         .start(
-            |_request| {
-                Box::new(sages_call::fake::FakeBackend::new(FakeConfig::default()))
-            },
+            |_request| Box::new(sages_call::fake::FakeBackend::new(FakeConfig::default())),
             CallIntent::JoinExisting,
             StartRequest::join_existing(),
         )
@@ -445,7 +466,9 @@ async fn a_tile_that_publishes_but_sends_nothing_is_reported() {
 
     // Nothing here should report `NoMedia` for a tile that has a frame.
     tokio::time::sleep(Duration::from_millis(300)).await;
-    let state = call.eventually("a state with no false NoMedia", |_| true).await;
+    let state = call
+        .eventually("a state with no false NoMedia", |_| true)
+        .await;
     let false_positive = state
         .diagnostics
         .iter()
@@ -493,9 +516,7 @@ impl sages_call::CallBackend for Refusing {
         None
     }
 
-    fn take_tiles(
-        &mut self,
-    ) -> Option<tokio::sync::watch::Receiver<matrix_rtc_media::TileRoster>> {
+    fn take_tiles(&mut self) -> Option<tokio::sync::watch::Receiver<matrix_rtc_media::TileRoster>> {
         None
     }
 

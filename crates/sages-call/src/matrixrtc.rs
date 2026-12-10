@@ -15,8 +15,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use matrix_rtc_call::{CallKind, GroupNotify, RingConfig};
 use matrix_rtc_core::{
-    EncryptionConfig, LiveKitTransport, SlotEncryption,
-    compat::MembershipFormat,
+    EncryptionConfig, LiveKitTransport, SlotEncryption, compat::MembershipFormat,
 };
 use matrix_rtc_media::{
     CallEvent, CallStatus, LocalTrackHandle, MediaConstraints, MediaStreamKind, Participant,
@@ -197,11 +196,13 @@ impl CallBackend for Livekit {
     }
 
     fn participants(&self) -> Vec<Participant> {
-        self.with_call(|call| call.participants()).unwrap_or_default()
+        self.with_call(|call| call.participants())
+            .unwrap_or_default()
     }
 
     fn tiles(&self) -> TileRoster {
-        self.with_call(|call| call.engine().tiles()).unwrap_or_default()
+        self.with_call(|call| call.engine().tiles())
+            .unwrap_or_default()
     }
 
     fn remote_track(
@@ -222,10 +223,7 @@ impl CallBackend for Livekit {
         call.publish(options).await.map_err(classify)
     }
 
-    async fn unpublish(
-        &self,
-        handle: Arc<dyn LocalTrackHandle>,
-    ) -> Result<(), CallError> {
+    async fn unpublish(&self, handle: Arc<dyn LocalTrackHandle>) -> Result<(), CallError> {
         handle
             .unpublish()
             .await
@@ -258,13 +256,21 @@ impl CallBackend for Livekit {
     async fn set_hand_raised(&self, raised: bool) -> Result<(), CallError> {
         let joined = self.call.borrow();
         let call = joined.as_ref().ok_or(CallError::NotJoined)?;
-        if raised { call.raise_hand().await } else { call.lower_hand().await }.map_err(classify)
+        if raised {
+            call.raise_hand().await
+        } else {
+            call.lower_hand().await
+        }
+        .map_err(classify)
     }
 
     async fn send_reaction(&self, emoji: &str, name: &str) -> Result<(), CallError> {
         let joined = self.call.borrow();
         let call = joined.as_ref().ok_or(CallError::NotJoined)?;
-        call.send_reaction(emoji, name).await.map(drop).map_err(classify)
+        call.send_reaction(emoji, name)
+            .await
+            .map(drop)
+            .map_err(classify)
     }
 }
 

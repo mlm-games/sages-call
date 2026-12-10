@@ -181,15 +181,15 @@ impl RenderHint {
     /// bandwidth-saver tile asks for no detail, which is what makes the engine
     /// pick the cheapest layer it can.
     pub fn constraints(self) -> matrix_rtc_media::MediaConstraints {
-        let detail = if self.visible && !self.low_bandwidth && self.width_px > 0 && self.height_px > 0
-        {
-            VideoDetail::Dimensions(Dimensions {
-                width: self.width_px,
-                height: self.height_px,
-            })
-        } else {
-            VideoDetail::Auto
-        };
+        let detail =
+            if self.visible && !self.low_bandwidth && self.width_px > 0 && self.height_px > 0 {
+                VideoDetail::Dimensions(Dimensions {
+                    width: self.width_px,
+                    height: self.height_px,
+                })
+            } else {
+                VideoDetail::Auto
+            };
         matrix_rtc_media::MediaConstraints {
             enabled: true,
             visible: self.visible && !self.low_bandwidth,
@@ -235,7 +235,8 @@ impl CallState {
     }
 
     pub fn clear_problems(&mut self) {
-        self.diagnostics.retain(|d| d.kind != DiagnosticKind::Internal);
+        self.diagnostics
+            .retain(|d| d.kind != DiagnosticKind::Internal);
     }
 }
 

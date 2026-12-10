@@ -52,7 +52,10 @@ pub fn roster_from(tiles: &matrix_rtc_media::Tiles, participants: &[Participant]
                 // Fill the fields the record does not carry from the roster, so a
                 // windowed snapshot is as complete as an unwindowed one.
                 if let Some(participant) = by_id.get(t.member_id.as_str()) {
-                    record.device_id = record.device_id.clone().or_else(|| participant.device_id.clone());
+                    record.device_id = record
+                        .device_id
+                        .clone()
+                        .or_else(|| participant.device_id.clone());
                 }
                 record
             })
@@ -102,7 +105,10 @@ pub fn member(member: &Participant) -> Member {
         user_id: member.user_id.clone(),
         device_id: member.device_id.clone(),
         is_local: member.is_local,
-        reachable: !matches!(member.connection, matrix_rtc_media::ConnectionState::Unreachable),
+        reachable: !matches!(
+            member.connection,
+            matrix_rtc_media::ConnectionState::Unreachable
+        ),
         hand_raised_at_ms: member.hand_raised_at_ms,
         joined_at_ms: member.joined_at_ms,
         streams: member
@@ -171,15 +177,13 @@ pub fn snapshot(
             let participant = participants
                 .iter()
                 .find(|p| p.member_id == entry.id.member_id);
-            let camera_live = participant
-                .is_some_and(|p| !stream_muted(p, MediaStreamKind::Camera));
+            let camera_live =
+                participant.is_some_and(|p| !stream_muted(p, MediaStreamKind::Camera));
             let has_video = known.map(|t| t.has_video).unwrap_or(camera_live);
-            let microphone_muted = known
-                .map(|t| t.microphone_muted)
-                .unwrap_or_else(|| {
-                    // No record and no participant: nothing published, so muted.
-                    participant.is_none_or(|p| stream_muted(p, MediaStreamKind::Microphone))
-                });
+            let microphone_muted = known.map(|t| t.microphone_muted).unwrap_or_else(|| {
+                // No record and no participant: nothing published, so muted.
+                participant.is_none_or(|p| stream_muted(p, MediaStreamKind::Microphone))
+            });
             // Outside the detail window there is no record, so fall back to the
             // engine's own speaking list rather than reporting silence.
             let speaking = known
@@ -199,7 +203,9 @@ pub fn snapshot(
                 hand_raised_at_ms: participant.and_then(|p| p.hand_raised_at_ms),
                 is_local: own_id.as_deref() == Some(entry.id.member_id.as_str()),
                 reachable: participant
-                    .map(|p| !matches!(p.connection, matrix_rtc_media::ConnectionState::Unreachable))
+                    .map(|p| {
+                        !matches!(p.connection, matrix_rtc_media::ConnectionState::Unreachable)
+                    })
                     .unwrap_or(false),
             }
         })
@@ -387,5 +393,5 @@ fn key_rejection(reason: &KeyRejection) -> String {
         KeyRejection::DeviceMismatch { expected, actual } => {
             format!("membership was encrypted by {expected:?} but the key came from {actual:?}")
         }
-        }
+    }
 }

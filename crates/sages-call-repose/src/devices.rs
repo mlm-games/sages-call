@@ -80,11 +80,9 @@ pub fn cameras() -> Vec<MediaDevice> {
             if !name.starts_with("video") || !name[5..].chars().all(|c| c.is_ascii_digit()) {
                 continue;
             }
-            let label = std::fs::read_to_string(format!(
-                "/sys/class/video4linux/{name}/name"
-            ))
-            .map(|text| text.trim().to_owned())
-            .unwrap_or_else(|_| format!("Camera ({name})"));
+            let label = std::fs::read_to_string(format!("/sys/class/video4linux/{name}/name"))
+                .map(|text| text.trim().to_owned())
+                .unwrap_or_else(|_| format!("Camera ({name})"));
             devices.push(MediaDevice {
                 id: format!("/dev/{name}"),
                 name: label,
@@ -112,14 +110,20 @@ mod tests {
 
     #[test]
     fn devices_are_tagged_with_their_kind() {
-        assert!(microphones()
-            .iter()
-            .all(|device| device.kind == DeviceKind::Microphone));
-        assert!(speakers()
-            .iter()
-            .all(|device| device.kind == DeviceKind::Speaker));
-        assert!(cameras()
-            .iter()
-            .all(|device| device.kind == DeviceKind::Camera));
+        assert!(
+            microphones()
+                .iter()
+                .all(|device| device.kind == DeviceKind::Microphone)
+        );
+        assert!(
+            speakers()
+                .iter()
+                .all(|device| device.kind == DeviceKind::Speaker)
+        );
+        assert!(
+            cameras()
+                .iter()
+                .all(|device| device.kind == DeviceKind::Camera)
+        );
     }
 }

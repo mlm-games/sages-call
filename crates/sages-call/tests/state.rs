@@ -5,13 +5,13 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use matrix_rtc_media::{
+    MediaStreamKind, Participant, StreamState, TileKind as RtcTileKind, TileRef, TileRoster,
+};
 use sages_call::frame::{FrameSlot, PixelFormat, Plane, Rotation, VideoFrame};
 use sages_call::media;
 use sages_call::state::{ConnectionState, RenderHint, SessionLifecycle, TileId, TileKind};
 use sages_call::{CallError, Tile};
-use matrix_rtc_media::{
-    MediaStreamKind, Participant, StreamState, TileKind as RtcTileKind, TileRef, TileRoster,
-};
 
 fn member(id: &str, local: bool, streams: Vec<StreamState>) -> Participant {
     Participant {
@@ -60,7 +60,10 @@ fn a_tile_is_a_member_and_a_stream_not_just_a_member() {
     assert_eq!(camera_tile.video_stream(), MediaStreamKind::Camera);
     assert_eq!(share_tile.video_stream(), MediaStreamKind::ScreenShare);
     assert_eq!(TileKind::Person.video_stream(), MediaStreamKind::Camera);
-    assert_eq!(TileKind::ScreenShare.video_stream(), MediaStreamKind::ScreenShare);
+    assert_eq!(
+        TileKind::ScreenShare.video_stream(),
+        MediaStreamKind::ScreenShare
+    );
 }
 
 #[test]
@@ -83,7 +86,10 @@ fn two_devices_of_one_user_are_two_members() {
 
     assert_eq!(roster.order.len(), 2, "both devices get their own tile");
     assert!(
-        roster.order.iter().all(|t| t.user_id == "@alice:example.org"),
+        roster
+            .order
+            .iter()
+            .all(|t| t.user_id == "@alice:example.org"),
         "both draw under the same display identity"
     );
 }
@@ -106,16 +112,26 @@ fn a_share_adds_a_second_tile_for_the_same_member() {
 
 #[test]
 fn our_own_tile_is_beside_the_list_and_never_in_it() {
-    let us = member("!us:example.org", true, vec![camera(false), microphone(false)]);
+    let us = member(
+        "!us:example.org",
+        true,
+        vec![camera(false), microphone(false)],
+    );
     let them = member("!them:example.org", false, vec![camera(false)]);
     let participants = vec![us, them];
     let tiles = media::derive_tiles(&participants, &HashSet::new(), &HashSet::new());
 
     assert!(
-        tiles.remote.iter().all(|t| t.member_id != "!us:example.org"),
+        tiles
+            .remote
+            .iter()
+            .all(|t| t.member_id != "!us:example.org"),
         "our own tile must not be in the ranked list"
     );
-    assert_eq!(tiles.own.as_ref().map(|t| t.member_id.as_str()), Some("!us:example.org"));
+    assert_eq!(
+        tiles.own.as_ref().map(|t| t.member_id.as_str()),
+        Some("!us:example.org")
+    );
 }
 
 #[test]
@@ -126,7 +142,11 @@ fn an_audio_only_participant_still_gets_a_person_tile() {
     let participants = vec![quiet];
     let tiles = media::derive_tiles(&participants, &HashSet::new(), &HashSet::new());
 
-    assert_eq!(tiles.remote.len(), 1, "an audio-only member is still a tile");
+    assert_eq!(
+        tiles.remote.len(),
+        1,
+        "an audio-only member is still a tile"
+    );
     assert!(!tiles.remote[0].has_video, "but it has no video to draw");
 }
 
@@ -158,11 +178,7 @@ fn the_rank_order_is_preserved_and_not_sorted_by_id() {
     let tiles = media::derive_tiles(&participants, &HashSet::new(), &HashSet::new());
     let roster = media::roster_from(&tiles, &participants);
 
-    let engine_order: Vec<&str> = tiles
-        .remote
-        .iter()
-        .map(|t| t.member_id.as_str())
-        .collect();
+    let engine_order: Vec<&str> = tiles.remote.iter().map(|t| t.member_id.as_str()).collect();
     let snapshot_order: Vec<&str> = roster
         .order
         .iter()
@@ -183,11 +199,15 @@ fn a_tile_outside_the_detail_window_is_still_drawable() {
     let tiles = media::derive_tiles(&participants, &HashSet::new(), &HashSet::new());
 
     let windowed = TileRoster {
-        order: tiles.remote.iter().map(|t| TileRef {
-            id: t.id(),
-            user_id: t.user_id.clone(),
-            hero: t.hero,
-        }).collect(),
+        order: tiles
+            .remote
+            .iter()
+            .map(|t| TileRef {
+                id: t.id(),
+                user_id: t.user_id.clone(),
+                hero: t.hero,
+            })
+            .collect(),
         detail: tiles.remote[..1].to_vec(),
     };
 
@@ -200,8 +220,16 @@ fn a_tile_outside_the_detail_window_is_still_drawable() {
 
 #[test]
 fn snapshot_marks_the_local_membership_and_reports_its_streams() {
-    let us = member("!us:example.org", true, vec![camera(false), microphone(false)]);
-    let them = member("!them:example.org", false, vec![camera(false), microphone(true)]);
+    let us = member(
+        "!us:example.org",
+        true,
+        vec![camera(false), microphone(false)],
+    );
+    let them = member(
+        "!them:example.org",
+        false,
+        vec![camera(false), microphone(true)],
+    );
     let participants = vec![us, them];
     let tiles = media::derive_tiles(&participants, &HashSet::new(), &HashSet::new());
     let roster = media::roster_from(&tiles, &participants);
@@ -316,7 +344,8 @@ fn backgrounding_wins_over_an_on_screen_hint() {
     };
     assert!(!lifecycle.wants_video());
 
-    let constraints = sages_call::backend::constraint_for(RenderHint::visible(1280, 720), &lifecycle);
+    let constraints =
+        sages_call::backend::constraint_for(RenderHint::visible(1280, 720), &lifecycle);
     assert!(!constraints.visible);
     assert!(constraints.enabled);
 }
@@ -385,7 +414,10 @@ fn staleness_is_measured_on_our_own_clock() {
 
     slot.publish(solid(8, 8, 1));
     assert!(!slot.is_stale(Duration::from_secs(60)));
-    assert!(slot.last_frame_age().is_some_and(|age| age < Duration::from_secs(60)));
+    assert!(
+        slot.last_frame_age()
+            .is_some_and(|age| age < Duration::from_secs(60))
+    );
 }
 
 #[test]
@@ -432,14 +464,20 @@ fn validation_accepts_a_stride_wider_than_the_width() {
 
     let mut narrow = frame.clone();
     narrow.planes[0].stride = 2;
-    assert!(narrow.validate().is_err(), "a stride under the width is not");
+    assert!(
+        narrow.validate().is_err(),
+        "a stride under the width is not"
+    );
 }
 
 #[test]
 fn validation_rejects_the_wrong_plane_count_for_the_format() {
     let mut frame = solid(4, 4, 1);
     frame.format = PixelFormat::Nv12;
-    assert!(frame.validate().is_err(), "I420 has three planes, NV12 has two");
+    assert!(
+        frame.validate().is_err(),
+        "I420 has three planes, NV12 has two"
+    );
 }
 
 #[test]
@@ -500,7 +538,10 @@ fn a_frame_converts_to_the_engine_buffer_with_its_strides_intact() {
     assert_eq!(buffer.stride_y, 4);
     assert_eq!(buffer.stride_u, 2);
     assert_eq!(buffer.data_v[0], 3);
-    assert_eq!(media::to_video_rotation(frame.rotation), matrix_rtc_media::VideoRotation::Deg90);
+    assert_eq!(
+        media::to_video_rotation(frame.rotation),
+        matrix_rtc_media::VideoRotation::Deg90
+    );
 }
 
 #[test]
@@ -739,8 +780,8 @@ fn the_fake_backend_produces_a_ranked_roster_with_frames() {
 #[cfg(feature = "fake")]
 #[test]
 fn the_fake_never_gives_our_own_membership_a_slot_in_the_roster() {
-    use sages_call::fake::{FakeBackend, FakeConfig};
     use sages_call::CallBackend;
+    use sages_call::fake::{FakeBackend, FakeConfig};
 
     let backend = FakeBackend::new(FakeConfig::default());
     let tiles = backend.tiles();
@@ -820,17 +861,11 @@ fn an_audio_only_participant_still_gets_an_audio_pump() {
 
     let wanted = wanted_streams(&state);
     assert!(
-        wanted.contains(&(
-            "!quiet:example.org".to_owned(),
-            MediaStreamKind::Microphone
-        )),
+        wanted.contains(&("!quiet:example.org".to_owned(), MediaStreamKind::Microphone)),
         "an audio-only participant must still get an audio pump, got {wanted:?}"
     );
     assert!(
-        !wanted.contains(&(
-            "!quiet:example.org".to_owned(),
-            MediaStreamKind::Camera
-        )),
+        !wanted.contains(&("!quiet:example.org".to_owned(), MediaStreamKind::Camera)),
         "and no video pump for a stream that does not exist"
     );
 }
@@ -878,7 +913,11 @@ fn a_camera_and_a_share_get_independent_pumps() {
 fn our_own_streams_never_get_a_pump() {
     use sages_call::backend::wanted_streams;
 
-    let us = member("!us:example.org", true, vec![camera(false), microphone(false)]);
+    let us = member(
+        "!us:example.org",
+        true,
+        vec![camera(false), microphone(false)],
+    );
     let them = member("!them:example.org", false, vec![camera(false)]);
     let participants = vec![us, them];
     let tiles = media::derive_tiles(&participants, &HashSet::new(), &HashSet::new());
@@ -921,10 +960,7 @@ fn a_muted_stream_is_still_worth_a_pump() {
     );
 
     assert!(
-        wanted_streams(&state).contains(&(
-            "!them:example.org".to_owned(),
-            MediaStreamKind::Camera
-        )),
+        wanted_streams(&state).contains(&("!them:example.org".to_owned(), MediaStreamKind::Camera)),
         "a muted camera is published; the pump is what lets the roster say so"
     );
 }
@@ -958,7 +994,10 @@ fn a_data_only_member_gets_no_pumps() {
 
     assert!(wanted_streams(&state).is_empty(), "data is not rendered");
     assert!(
-        state.members.iter().any(|m| m.member_id == "!them:example.org"),
+        state
+            .members
+            .iter()
+            .any(|m| m.member_id == "!them:example.org"),
         "but they are still in the roster: signalling is the truth"
     );
 }

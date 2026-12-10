@@ -50,8 +50,8 @@ uniffi::setup_scaffolding!();
 pub use actor::{CallHandle, CallIntent, StartRequest};
 pub use backend::{CallBackend, ConnectRequest, ElementCallCompat, SenderVerification};
 pub use capture::{
-    AudioMixer, AudioSink, CaptureError, CaptureSource, LocalCaptureIngress, NullAudioSink, PcmFrame,
-    SinkFormat,
+    AudioMixer, AudioSink, CaptureError, CaptureSource, LocalCaptureIngress, NullAudioSink,
+    PcmFrame, SinkFormat,
 };
 pub use errors::CallError;
 pub use frame::{FrameSlot, PixelFormat, Plane, Rotation, TileVideo, VideoFrame};
@@ -69,8 +69,8 @@ pub use fake::{FakeBackend, FakeConfig};
 // the embedding one as `open_call`.
 #[cfg(feature = "ffi")]
 pub use ffi::{
-    CallFactory, FfiAudioSink, FfiCall, FfiCallConfig, FfiCallError, FfiCallIntent, FfiCallObserver,
-    FfiElementCallCompat, FfiRedraw, ForeignAudioSink, install, is_installed,
+    CallFactory, FfiAudioSink, FfiCall, FfiCallConfig, FfiCallError, FfiCallIntent,
+    FfiCallObserver, FfiElementCallCompat, FfiRedraw, ForeignAudioSink, install, is_installed,
 };
 
 /// Open a real MatrixRTC call in a Sages room, and start it.

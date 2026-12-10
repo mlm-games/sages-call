@@ -1,10 +1,10 @@
 //! Invite QR code, rendered as Repose views rather than an image asset.
 
+use qrcode::{Color as QrColor, QrCode};
 use repose_core::prelude::*;
 use repose_core::{Color, Modifier, View};
 use repose_ui::Box as UiBox;
 use repose_ui::{Grid, ViewExt};
-use qrcode::{Color as QrColor, QrCode};
 
 pub fn matrix(url: &str) -> Option<(usize, Vec<bool>)> {
     let code = QrCode::new(url).ok()?;
@@ -41,7 +41,13 @@ pub fn invite_qr(url: &str, module: Dp) -> View {
             })
         })
         .collect();
-    Grid(side, Modifier::new().width(Dp(module.0 * side as f32)), cells, Dp::ZERO, Dp::ZERO)
+    Grid(
+        side,
+        Modifier::new().width(Dp(module.0 * side as f32)),
+        cells,
+        Dp::ZERO,
+        Dp::ZERO,
+    )
 }
 
 #[cfg(test)]

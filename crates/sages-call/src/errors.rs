@@ -16,7 +16,9 @@ pub enum CallError {
     #[error("permission denied: {0}")]
     Permission(String),
 
-    #[error("no MatrixRTC transport is advertised by the homeserver, and no fallback URL is configured")]
+    #[error(
+        "no MatrixRTC transport is advertised by the homeserver, and no fallback URL is configured"
+    )]
     TransportUnavailable,
 
     #[error("the authorisation service could not be reached: {0}")]
@@ -47,7 +49,10 @@ impl CallError {
         if lower.contains("rtc/transports") || lower.contains("no transport") {
             return Self::TransportUnavailable;
         }
-        if lower.contains("authorisation") || lower.contains("authorization") || lower.contains("openid") {
+        if lower.contains("authorisation")
+            || lower.contains("authorization")
+            || lower.contains("openid")
+        {
             return Self::AuthService(message.to_owned());
         }
         if lower.contains("connect") || lower.contains("websocket") || lower.contains("sfu") {
@@ -71,9 +76,7 @@ impl CallError {
             Self::Permission(_) => (DiagnosticKind::PermissionDenied, Severity::Error),
             Self::CannotOpenSlot => (DiagnosticKind::Signalling, Severity::Error),
             Self::Capture(_) => (DiagnosticKind::MediaDevice, Severity::Warning),
-            Self::NotJoined | Self::AlreadyJoined => {
-                (DiagnosticKind::Internal, Severity::Warning)
-            }
+            Self::NotJoined | Self::AlreadyJoined => (DiagnosticKind::Internal, Severity::Warning),
             Self::Engine(_) | Self::Internal(_) => (DiagnosticKind::Internal, Severity::Error),
         };
         Diagnostic::new(severity, kind, self.to_string())

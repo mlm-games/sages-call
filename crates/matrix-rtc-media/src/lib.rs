@@ -14,9 +14,9 @@ pub use matrix_rtc_call_sdk::{
 };
 pub use matrix_rtc_call_sdk::{CallTile, event, tile};
 pub use matrix_rtc_core::KeyRejection;
-pub use matrix_rtc_transport::{
-    AudioFrame, ConnectionState, Dimensions, FrameEncryptionState, I420Buffer, LocalTrackHandle, MediaConstraints,
-    MediaStreamKind, PublishOptions, RemoteTrackHandle, TransportError, VideoDetail, VideoFrame,
-    VideoRotation, VideoSourceConfig,
-};
 pub use matrix_rtc_transport as transport;
+pub use matrix_rtc_transport::{
+    AudioFrame, ConnectionState, Dimensions, FrameEncryptionState, I420Buffer, LocalTrackHandle,
+    MediaConstraints, MediaStreamKind, PublishOptions, RemoteTrackHandle, TransportError,
+    VideoDetail, VideoFrame, VideoRotation, VideoSourceConfig,
+};
