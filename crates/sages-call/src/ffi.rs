@@ -856,6 +856,24 @@ impl FfiCall {
             .map_err(FfiCallError::from)
     }
 
+    pub async fn set_hand_raised(&self, raised: bool) -> Result<(), FfiCallError> {
+        self.inner
+            .set_hand_raised(raised)
+            .await
+            .map_err(FfiCallError::from)
+    }
+
+    pub async fn send_reaction(
+        &self,
+        emoji: String,
+        name: String,
+    ) -> Result<(), FfiCallError> {
+        self.inner
+            .send_reaction(&emoji, &name)
+            .await
+            .map_err(FfiCallError::from)
+    }
+
     /// Hand a captured camera frame to the call. The host owns the camera; this
     /// crate only routes what it is given.
     pub fn push_camera_frame(&self, frame: FfiVideoFrame) -> Result<(), FfiCallError> {
