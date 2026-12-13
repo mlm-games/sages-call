@@ -98,11 +98,7 @@ pub(super) fn invite_sheet(url: Option<&str>) -> View {
     ))
 }
 
-pub(super) fn reactions_sheet(
-    handle: &CallHandle,
-    state: &CallState,
-    ui: Signal<CallUi>,
-) -> View {
+pub(super) fn reactions_sheet(handle: &CallHandle, state: &CallState, ui: Signal<CallUi>) -> View {
     let raised = state
         .members
         .iter()
@@ -327,16 +323,10 @@ pub(super) fn tile_menu_sheet(
             match switch_camera {
                 Some(switch) => {
                     let switch_ui = ui.clone();
-                    action_row(
-                        icons::CAMERA,
-                        "Switch camera",
-                        facing,
-                        None,
-                        move || {
-                            show_sheet(&switch_ui, Sheet::None, None);
-                            switch();
-                        },
-                    )
+                    action_row(icons::CAMERA, "Switch camera", facing, None, move || {
+                        show_sheet(&switch_ui, Sheet::None, None);
+                        switch();
+                    })
                 }
                 None => Text("Camera switching is not available on this device.")
                     .size(Sp(14.0))
@@ -368,16 +358,16 @@ pub(super) fn tile_menu_sheet(
     );
     let volume_handle = handle.clone();
     let volume_member = member_id.to_owned();
-    let volume_row = Row(
-        Modifier::new()
-            .fill_max_width()
-            .min_height(Dp(56.0))
-            .padding(Dp(12.0))
-            .gap(Dp(12.0))
-            .align_items(AlignItems::CENTER),
-    )
+    let volume_row = Row(Modifier::new()
+        .fill_max_width()
+        .min_height(Dp(56.0))
+        .padding(Dp(12.0))
+        .gap(Dp(12.0))
+        .align_items(AlignItems::CENTER))
     .child((
-        Icon(icons::VOLUME).size(Sp(22.0)).color(colour::text_primary()),
+        Icon(icons::VOLUME)
+            .size(Sp(22.0))
+            .color(colour::text_primary()),
         Text("Volume").size(Sp(15.0)).color(colour::text_primary()),
         Slider(
             volume,

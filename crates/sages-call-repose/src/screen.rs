@@ -243,8 +243,8 @@ fn lobby(
                 .color(colour::text_secondary()),
         );
     }
-    let preview = Column(Modifier::new().fill_max_size().gap(Dp(8.0)))
-        .with_children(preview_children);
+    let preview =
+        Column(Modifier::new().fill_max_size().gap(Dp(8.0))).with_children(preview_children);
 
     let sheet_presentation = CallPresentation {
         title: presentation.title,
@@ -264,7 +264,12 @@ fn lobby(
     }
     ZStack(Modifier::new().fill_max_size()).with_children(vec![
         shell(vec![
-            top_bar(presentation.title, state, ui.clone(), &presentation.invite_url),
+            top_bar(
+                presentation.title,
+                state,
+                ui.clone(),
+                &presentation.invite_url,
+            ),
             Center(Modifier::new().weight(1.0)).child(
                 Column(Modifier::new().padding(Dp(24.0)).gap(Dp(24.0)))
                     .with_children(center_children),
@@ -331,7 +336,12 @@ fn in_call(
 ) -> View {
     let mut layers = Vec::new();
     layers.push(shell(vec![
-        top_bar(presentation.title, state, ui.clone(), &presentation.invite_url),
+        top_bar(
+            presentation.title,
+            state,
+            ui.clone(),
+            &presentation.invite_url,
+        ),
         banner(&handle, state, presentation.set_media.clone()),
         stage(
             &handle,
@@ -357,7 +367,12 @@ fn in_call(
     ZStack(Modifier::new().fill_max_size()).with_children(layers)
 }
 
-fn top_bar(title: &str, state: &CallState, ui: Signal<CallUi>, invite_url: &Option<String>) -> View {
+fn top_bar(
+    title: &str,
+    state: &CallState,
+    ui: Signal<CallUi>,
+    invite_url: &Option<String>,
+) -> View {
     let mut buttons = vec![
         icon_button(icons::MINIMIZE, colour::text_primary(), {
             let ui = ui.clone();
@@ -386,13 +401,17 @@ fn top_bar(title: &str, state: &CallState, ui: Signal<CallUi>, invite_url: &Opti
     ];
     if invite_url.is_some() {
         let ui = ui.clone();
-        buttons.push(icon_button(icons::INVITE, colour::text_primary(), move || {
-            show_sheet(&ui, Sheet::Invite, None)
-        }));
+        buttons.push(icon_button(
+            icons::INVITE,
+            colour::text_primary(),
+            move || show_sheet(&ui, Sheet::Invite, None),
+        ));
     }
-    buttons.push(icon_button(icons::SETTINGS, colour::text_primary(), move || {
-        show_sheet(&ui, Sheet::Settings, None)
-    }));
+    buttons.push(icon_button(
+        icons::SETTINGS,
+        colour::text_primary(),
+        move || show_sheet(&ui, Sheet::Settings, None),
+    ));
     Row(Modifier::new()
         .fill_max_width()
         .height(size::TOP_BAR_HEIGHT)
@@ -481,9 +500,15 @@ fn stage(
         .filter(|tile| spotlight.is_none_or(|share| share.id != tile.id))
         .collect();
     let pip_local = if spotlight.is_none() && !ui_state.grid && width < 660.0 && people.len() == 2 {
-        people.iter().copied().find(|tile| tile.is_local).filter(|local| {
-            people.iter().any(|tile| !tile.is_local && tile.id != local.id)
-        })
+        people
+            .iter()
+            .copied()
+            .find(|tile| tile.is_local)
+            .filter(|local| {
+                people
+                    .iter()
+                    .any(|tile| !tile.is_local && tile.id != local.id)
+            })
     } else {
         None
     };
@@ -809,11 +834,7 @@ fn caption(tile: &Tile) -> View {
         );
     }
     if !tile.reachable && !share {
-        content.push(
-            Icon(icons::ERROR)
-                .size(Sp(14.0))
-                .color(colour::critical()),
-        );
+        content.push(Icon(icons::ERROR).size(Sp(14.0)).color(colour::critical()));
     }
     if tile.hand_raised_at_ms.is_some() && !share {
         content.push(
@@ -928,7 +949,12 @@ fn controls(
         },
         !local.camera_enabled,
         false,
-        media_action(handle, media.clone(), CallMedia::Camera, !local.camera_enabled),
+        media_action(
+            handle,
+            media.clone(),
+            CallMedia::Camera,
+            !local.camera_enabled,
+        ),
     ));
     actions.push(round_button(
         icons::SCREEN_SHARE,
@@ -943,9 +969,12 @@ fn controls(
     ));
     let reactions_ui = ui.clone();
     let reactions_open = ui.get().sheet == Sheet::Reactions;
-    actions.push(round_button(icons::REACTIONS, reactions_open, false, move || {
-        show_sheet(&reactions_ui, Sheet::Reactions, None)
-    }));
+    actions.push(round_button(
+        icons::REACTIONS,
+        reactions_open,
+        false,
+        move || show_sheet(&reactions_ui, Sheet::Reactions, None),
+    ));
     if show_audio_output {
         let devices_ui = ui.clone();
         actions.push(round_button(icons::VOLUME, false, false, move || {
@@ -1132,10 +1161,7 @@ fn sheet_layer(
         Sheet::None => ("", Spacer()),
         Sheet::Settings => (text::SETTINGS, settings_menu(ui.clone())),
         Sheet::Invite => ("Invite", invite_sheet(presentation.invite_url.as_deref())),
-        Sheet::Reactions => (
-            text::REACTIONS,
-            reactions_sheet(handle, state, ui.clone()),
-        ),
+        Sheet::Reactions => (text::REACTIONS, reactions_sheet(handle, state, ui.clone())),
         Sheet::Devices => ("Audio output", devices_sheet(presentation.audio_output)),
         Sheet::Camera => (
             "Camera",
