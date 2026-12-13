@@ -18,7 +18,8 @@ use repose_core::animation::AnimationSpec;
 use repose_core::prelude::*;
 use repose_core::{Color, Modifier, View};
 use repose_material::material3::{
-    BottomSheetConfig, Button, ButtonConfig, HorizontalDivider, IconButton, IconButtonConfig,
+    BottomSheetConfig, Button, ButtonConfig, CircularProgressIndicator,
+    CircularProgressIndicatorConfig, HorizontalDivider, IconButton, IconButtonConfig,
     ModalBottomSheet, SheetState,
 };
 use repose_material::{Icon, Symbol};
@@ -42,7 +43,7 @@ enum Sheet {
     #[default]
     None,
     Settings,
-    More,
+    Invite,
     Reactions,
     Devices,
     Camera,
@@ -95,6 +96,7 @@ pub struct CallPresentation<'a> {
     pub set_media: Option<Rc<dyn Fn(CallMedia, bool)>>,
     pub audio_output: Option<AudioOutputControls>,
     pub join: Option<Rc<dyn Fn()>>,
+    pub invite_url: Option<String>,
 }
 
 /// The call screen. Recomposes whenever the call's state changes.
@@ -159,6 +161,7 @@ fn call_screen_inner(
             set_media: None,
             audio_output: None,
             join: None,
+            invite_url: None,
         },
     )
 }
@@ -236,6 +239,7 @@ fn lobby(
         set_media: presentation.set_media.clone(),
         audio_output: presentation.audio_output.clone(),
         join: presentation.join.clone(),
+        invite_url: presentation.invite_url.clone(),
     };
     let mut center_children = vec![preview];
     if let Some(join) = &presentation.join {
@@ -246,12 +250,18 @@ fn lobby(
     }
     ZStack(Modifier::new().fill_max_size()).with_children(vec![
         shell(vec![
-            top_bar(presentation.title, state, ui.clone()),
+            top_bar(presentation.title, state, ui.clone(), &presentation.invite_url),
             Center(Modifier::new().weight(1.0)).child(
                 Column(Modifier::new().padding(Dp(24.0)).gap(Dp(24.0)))
                     .with_children(center_children),
             ),
-            controls(&handle, state, ui.clone(), presentation.set_media.clone()),
+            controls(
+                &handle,
+                state,
+                ui.clone(),
+                presentation.set_media.clone(),
+                presentation.audio_output.is_some(),
+            ),
         ]),
         sheet_layer(&handle, state, ui, sheet_presentation),
     ])
@@ -307,7 +317,7 @@ fn in_call(
 ) -> View {
     let mut layers = Vec::new();
     layers.push(shell(vec![
-        top_bar(presentation.title, state, ui.clone()),
+        top_bar(presentation.title, state, ui.clone(), &presentation.invite_url),
         banner(&handle, state, presentation.set_media.clone()),
         stage(
             &handle,
@@ -316,7 +326,13 @@ fn in_call(
             presentation.local_preview.as_deref(),
             ui.clone(),
         ),
-        controls(&handle, state, ui.clone(), presentation.set_media.clone()),
+        controls(
+            &handle,
+            state,
+            ui.clone(),
+            presentation.set_media.clone(),
+            presentation.audio_output.is_some(),
+        ),
     ]));
 
     if state.connection == ConnectionState::Reconnecting {
@@ -326,13 +342,8 @@ fn in_call(
     ZStack(Modifier::new().fill_max_size()).with_children(layers)
 }
 
-fn top_bar(title: &str, state: &CallState, ui: Signal<CallUi>) -> View {
-    Row(Modifier::new()
-        .fill_max_width()
-        .height(size::TOP_BAR_HEIGHT)
-        .align_items(AlignItems::CENTER)
-        .padding(Dp(4.0)))
-    .child((
+fn top_bar(title: &str, state: &CallState, ui: Signal<CallUi>, invite_url: &Option<String>) -> View {
+    let mut buttons = vec![
         icon_button(icons::MINIMIZE, colour::text_primary(), {
             let ui = ui.clone();
             move || {
@@ -357,10 +368,22 @@ fn top_bar(title: &str, state: &CallState, ui: Signal<CallUi>) -> View {
                 .size(Sp(12.0))
                 .color(colour::text_secondary()),
         )),
-        icon_button(icons::SETTINGS, colour::text_primary(), move || {
-            show_sheet(&ui, Sheet::Settings, None)
-        }),
-    ))
+    ];
+    if invite_url.is_some() {
+        let ui = ui.clone();
+        buttons.push(icon_button(icons::INVITE, colour::text_primary(), move || {
+            show_sheet(&ui, Sheet::Invite, None)
+        }));
+    }
+    buttons.push(icon_button(icons::SETTINGS, colour::text_primary(), move || {
+        show_sheet(&ui, Sheet::Settings, None)
+    }));
+    Row(Modifier::new()
+        .fill_max_width()
+        .height(size::TOP_BAR_HEIGHT)
+        .align_items(AlignItems::CENTER)
+        .padding(Dp(4.0)))
+    .with_children(buttons)
 }
 
 fn banner(
@@ -441,7 +464,24 @@ fn stage(
         .into_iter()
         .filter(|tile| spotlight.is_none_or(|share| share.id != tile.id))
         .collect();
-    let tile_height = if spotlight.is_some() {
+    let pip_local = if spotlight.is_none() && !ui_state.grid && width < 660.0 && people.len() == 2 {
+        people.iter().copied().find(|tile| tile.is_local).filter(|local| {
+            people.iter().any(|tile| !tile.is_local && tile.id != local.id)
+        })
+    } else {
+        None
+    };
+    let row_people: Vec<&Tile> = match pip_local {
+        Some(local) => people
+            .iter()
+            .copied()
+            .filter(|tile| tile.id != local.id)
+            .collect(),
+        None => people.clone(),
+    };
+    let tile_height = if pip_local.is_some() {
+        (width * 1.05).clamp(220.0, 540.0)
+    } else if spotlight.is_some() {
         92.0
     } else if people.len() <= 2 {
         (width * 0.58).clamp(120.0, 260.0)
@@ -466,11 +506,12 @@ fn stage(
                 show_video,
                 None,
                 ui_state.hide_reactions,
+                None,
                 ui.clone(),
             )),
         );
     }
-    for row in people.chunks(columns) {
+    for row in row_people.chunks(columns) {
         let cards = row.iter().map(|tile| {
             tile_card(
                 handle,
@@ -479,6 +520,7 @@ fn stage(
                 show_video,
                 local_preview,
                 ui_state.hide_reactions,
+                None,
                 ui.clone(),
             )
         });
@@ -491,14 +533,37 @@ fn stage(
             .with_children(cards.chain(placeholders).collect()),
         );
     }
-    repose_ui::scroll::ScrollArea(
+    let grid_view = repose_ui::scroll::ScrollArea(
         Modifier::new()
             .fill_max_width()
             .weight(1.0)
             .min_height(Dp::ZERO),
         repose_ui::scroll::remember_scroll_state("call:stage"),
         Column(Modifier::new().fill_max_width().padding(Dp(10.0)).gap(gap)).with_children(rows),
-    )
+    );
+    match pip_local {
+        Some(local) => ZStack(Modifier::new().fill_max_size()).with_children(vec![
+            grid_view,
+            Column(
+                Modifier::new()
+                    .fill_max_size()
+                    .padding(Dp(16.0))
+                    .align_items(AlignItems::FLEX_END)
+                    .justify_content(JustifyContent::FLEX_END),
+            )
+            .child(tile_card(
+                handle,
+                local,
+                state,
+                show_video,
+                local_preview,
+                ui_state.hide_reactions,
+                Some((Dp(88.0), Dp(132.0))),
+                ui.clone(),
+            )),
+        ]),
+        None => grid_view,
+    }
 }
 
 fn tile_card(
@@ -508,6 +573,7 @@ fn tile_card(
     show_video: bool,
     local_preview: Option<&sages_call::FrameSlot>,
     hide_reactions: bool,
+    fixed_size: Option<(Dp, Dp)>,
     ui: Signal<CallUi>,
 ) -> View {
     let name = display_name(tile);
@@ -518,10 +584,29 @@ fn tile_card(
             .background(colour::subtle_primary())
             .clip_rounded(size::TILE_RADIUS),
     )];
+    let waiting = !tile.is_local
+        && !share
+        && !tile.has_video
+        && state
+            .member(&tile.id.member_id)
+            .and_then(|member| member.stream(tile.id.video_stream()))
+            .is_some_and(|stream| !stream.muted);
     layers.push(Center(Modifier::new().fill_max_size()).child(if share {
         Icon(icons::SCREEN_SHARE)
             .size(Sp(36.0))
             .color(colour::text_secondary())
+    } else if waiting {
+        Column(Modifier::new().gap(Dp(8.0)).align_items(AlignItems::CENTER)).child((
+            avatar_badge(&name, Dp(56.0)),
+            CircularProgressIndicator(
+                None,
+                CircularProgressIndicatorConfig {
+                    size: Dp(28.0),
+                    color: colour::accent(),
+                    ..Default::default()
+                },
+            ),
+        ))
     } else {
         avatar_badge(&name, Dp(56.0))
     }));
@@ -557,13 +642,47 @@ fn tile_card(
         )
         .child(caption(tile)),
     );
+    let speaking = state
+        .active_speakers
+        .iter()
+        .any(|member| *member == tile.id.member_id);
+    let hand_raised = !share && tile.hand_raised_at_ms.is_some();
+    let accent = if speaking {
+        colour::speaking_start()
+    } else if tile.speaking {
+        colour::speaking_end()
+    } else if hand_raised {
+        colour::raised_hand_start()
+    } else {
+        placeholder_colour(&tile.id.member_id)
+    };
+    let ring_width = animate_f32_from(
+        format!("call:ring:{:?}", tile.id),
+        0.0,
+        if speaking || hand_raised {
+            size::SPEAKING_RING.0
+        } else {
+            0.0
+        },
+        AnimationSpec::fast(),
+    );
+    let ring_colour = animate_color(
+        format!("call:ring_colour:{:?}", tile.id),
+        accent,
+        AnimationSpec::fast(),
+    );
     let pin_id = tile.id.clone();
-    Column(
-        Modifier::new()
+    let outer = match fixed_size {
+        Some((w, h)) => Modifier::new().required_size(w, h),
+        None => Modifier::new()
             .weight(1.0)
             .min_width(Dp::ZERO)
-            .fill_max_height()
+            .fill_max_height(),
+    };
+    Column(
+        outer
             .clip_rounded(size::TILE_RADIUS)
+            .border(Dp(ring_width), ring_colour, size::TILE_RADIUS)
             .on_click(move || {
                 let mut current = ui.get();
                 if current.pinned.as_ref() == Some(&pin_id) {
@@ -587,37 +706,11 @@ fn video_tile(
     low_bandwidth: bool,
     tile_size: Option<(Dp, Dp)>,
 ) -> View {
+    let _ = state;
     let slot = tile_slot(handle.clone(), tile.id.clone());
-    let speaking = state
-        .active_speakers
-        .iter()
-        .any(|member| *member == tile.id.member_id);
-    let accent = if speaking {
-        colour::speaking_start()
-    } else if tile.speaking {
-        colour::speaking_end()
-    } else {
-        placeholder_colour(&tile.id.member_id)
-    };
-
-    let ring = animate_f32_from(
-        format!("call:ring:{:?}", tile.id),
-        0.0,
-        if speaking { size::SPEAKING_RING.0 } else { 0.0 },
-        AnimationSpec::fast(),
-    );
-    let ring_colour = animate_color(
-        format!("call:ring_colour:{:?}", tile.id),
-        accent,
-        AnimationSpec::fast(),
-    );
-    let border = |base: Modifier| {
-        base.background(accent)
-            .border(Dp(ring), ring_colour, size::TILE_RADIUS)
-    };
     let modifier = match tile_size {
-        Some((w, h)) => border(Modifier::new().required_size(w, h)),
-        None => border(Modifier::new().fill_max_size()),
+        Some((w, h)) => Modifier::new().required_size(w, h),
+        None => Modifier::new().fill_max_size(),
     };
     Embedded(
         modifier,
@@ -651,11 +744,22 @@ fn caption(tile: &Tile) -> View {
             .color(colour::text_primary())
             .single_line(),
     ];
-    if tile.microphone_muted && !share {
+    if !share {
         content.push(
-            Icon(icons::MIC_OFF)
+            Icon(if tile.microphone_muted {
+                icons::MIC_OFF
+            } else {
+                icons::MIC
+            })
+            .size(Sp(14.0))
+            .color(colour::text_primary()),
+        );
+    }
+    if !tile.reachable && !share {
+        content.push(
+            Icon(icons::ERROR)
                 .size(Sp(14.0))
-                .color(colour::text_primary()),
+                .color(colour::critical()),
         );
     }
     if tile.hand_raised_at_ms.is_some() && !share {
@@ -744,6 +848,7 @@ fn controls(
     state: &CallState,
     ui: Signal<CallUi>,
     media: Option<Rc<dyn Fn(CallMedia, bool)>>,
+    show_audio_output: bool,
 ) -> View {
     let local = &state.local;
     let mut actions: Vec<View> = Vec::new();
@@ -770,16 +875,30 @@ fn controls(
         },
         !local.camera_enabled,
         false,
-        media_action(handle, media, CallMedia::Camera, !local.camera_enabled),
+        media_action(handle, media.clone(), CallMedia::Camera, !local.camera_enabled),
     ));
-    actions.push(round_button(icons::VOLUME, false, false, {
-        let ui = ui.clone();
-        move || show_sheet(&ui, Sheet::Devices, None)
+    actions.push(round_button(
+        icons::SCREEN_SHARE,
+        local.is_screen_sharing,
+        false,
+        media_action(
+            handle,
+            media.clone(),
+            CallMedia::ScreenShare,
+            !local.is_screen_sharing,
+        ),
+    ));
+    let reactions_ui = ui.clone();
+    let reactions_open = ui.get().sheet == Sheet::Reactions;
+    actions.push(round_button(icons::REACTIONS, reactions_open, false, move || {
+        show_sheet(&reactions_ui, Sheet::Reactions, None)
     }));
-    actions.push(round_button(icons::MORE, false, false, {
-        let ui = ui.clone();
-        move || show_sheet(&ui, Sheet::More, None)
-    }));
+    if show_audio_output {
+        let devices_ui = ui.clone();
+        actions.push(round_button(icons::VOLUME, false, false, move || {
+            show_sheet(&devices_ui, Sheet::Devices, None)
+        }));
+    }
     actions.push(round_button(icons::HANG_UP, true, true, {
         let handle = handle.clone();
         move || {
@@ -959,11 +1078,11 @@ fn sheet_layer(
     let (title, body) = match page {
         Sheet::None => ("", Spacer()),
         Sheet::Settings => (text::SETTINGS, settings_menu(ui.clone())),
-        Sheet::More => (
-            "More options",
-            more_sheet(handle, state, ui.clone(), presentation.set_media),
+        Sheet::Invite => ("Invite", invite_sheet(presentation.invite_url.as_deref())),
+        Sheet::Reactions => (
+            text::REACTIONS,
+            reactions_sheet(handle, state, ui.clone()),
         ),
-        Sheet::Reactions => (text::REACTIONS, reactions_sheet(handle, ui.clone())),
         Sheet::Devices => ("Audio output", devices_sheet(presentation.audio_output)),
         Sheet::Camera => (
             "Camera",

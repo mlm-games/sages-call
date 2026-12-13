@@ -77,73 +77,58 @@ pub(super) fn settings_menu(ui: Signal<CallUi>) -> View {
                 )
             })
             .collect(),
+        ),
     )
 }
 
-pub(super) fn more_sheet(
+pub(super) fn invite_sheet(url: Option<&str>) -> View {
+    let Some(url) = url else {
+        return UiBox(Modifier::new());
+    };
+    Column(
+        Modifier::new()
+            .fill_max_width()
+            .gap(Dp(12.0))
+            .align_items(AlignItems::CENTER),
+    )
+    .child((
+        crate::qr::invite_qr(url, Dp(6.0)),
+        Text(url.to_owned())
+            .size(Sp(13.0))
+            .color(colour::text_secondary()),
+    ))
+}
+
+pub(super) fn reactions_sheet(
     handle: &CallHandle,
     state: &CallState,
     ui: Signal<CallUi>,
-    media: Option<Rc<dyn Fn(CallMedia, bool)>>,
 ) -> View {
     let raised = state
         .members
         .iter()
         .any(|member| member.is_local && member.hand_raised_at_ms.is_some());
-    let sharing = state.local.is_screen_sharing;
-    let share = media_action(handle, media, CallMedia::ScreenShare, !sharing);
-    let share_ui = ui.clone();
     let hand_ui = ui.clone();
-    let handle = handle.clone();
-    Column(Modifier::new().fill_max_width().gap(Dp(6.0))).child((
-        action_row(
-            icons::SCREEN_SHARE,
-            if sharing {
-                text::STOP_SHARING
-            } else {
-                text::SHARE
-            },
-            if sharing {
-                ""
-            } else {
-                "Share an app or your entire screen"
-            },
-            None,
-            move || {
-                show_sheet(&share_ui, Sheet::None, None);
-                share();
-            },
-        ),
-        action_row(
-            icons::HAND,
-            if raised {
-                text::LOWER_HAND
-            } else {
-                text::RAISE_HAND
-            },
-            "",
-            None,
-            move || {
-                show_sheet(&hand_ui, Sheet::None, None);
-                let handle = handle.clone();
-                spawn_detached(async move {
-                    if let Err(error) = handle.set_hand_raised(!raised).await {
-                        tracing::warn!("could not change raised hand: {error}");
-                    }
-                });
-            },
-        ),
-        action_row(
-            icons::REACTIONS,
-            text::REACTIONS,
-            "",
-            Some(icons::CHEVRON_RIGHT),
-            move || show_sheet(&ui, Sheet::Reactions, Some(Sheet::More)),
-        ),
-    ))
-}
-
-pub(super) fn reactions_sheet(handle: &CallHandle, ui: Signal<CallUi>) -> View {
+    let hand_handle = handle.clone();
+    let hand_row = action_row(
+        icons::HAND,
+        if raised {
+            text::LOWER_HAND
+        } else {
+            text::RAISE_HAND
+        },
+        "",
+        raised.then_some(icons::CHECK),
+        move || {
+            show_sheet(&hand_ui, Sheet::None, None);
+            let handle = hand_handle.clone();
+            spawn_detached(async move {
+                if let Err(error) = handle.set_hand_raised(!raised).await {
+                    tracing::warn!("could not change raised hand: {error}");
+                }
+            });
+        },
+    );
     let reactions = [
         ("👍", "thumbsup"),
         ("🎉", "party"),
@@ -154,40 +139,36 @@ pub(super) fn reactions_sheet(handle: &CallHandle, ui: Signal<CallUi>) -> View {
         ("👌", "ok"),
         ("💡", "lightbulb"),
     ];
-    Column(Modifier::new().fill_max_width().gap(Dp(8.0))).with_children(
-        reactions
-            .chunks(4)
-            .map(|row| {
-                Row(Modifier::new().fill_max_width().gap(Dp(8.0))).with_children(
-                    row.iter()
-                        .map(|&(emoji, name)| {
+    let mut rows: Vec<View> = vec![hand_row];
+    rows.extend(reactions.chunks(4).map(|row| {
+        Row(Modifier::new().fill_max_width().gap(Dp(8.0))).with_children(
+            row.iter()
+                .map(|&(emoji, name)| {
+                    let handle = handle.clone();
+                    let ui = ui.clone();
+                    Button(
+                        Modifier::new().weight(1.0).height(Dp(54.0)),
+                        move || {
+                            show_sheet(&ui, Sheet::None, None);
                             let handle = handle.clone();
-                            let ui = ui.clone();
-                            Button(
-                                Modifier::new().weight(1.0).height(Dp(54.0)),
-                                move || {
-                                    show_sheet(&ui, Sheet::None, None);
-                                    let handle = handle.clone();
-                                    spawn_detached(async move {
-                                        if let Err(error) = handle.send_reaction(emoji, name).await
-                                        {
-                                            tracing::warn!("could not send reaction: {error}");
-                                        }
-                                    });
-                                },
-                                ButtonConfig {
-                                    container_color: Some(colour::subtle_secondary()),
-                                    state_elevation: None,
-                                    ..Default::default()
-                                },
-                                move || Text(emoji).size(Sp(24.0)),
-                            )
-                        })
-                        .collect(),
-                )
-            })
-            .collect(),
-    )
+                            spawn_detached(async move {
+                                if let Err(error) = handle.send_reaction(emoji, name).await {
+                                    tracing::warn!("could not send reaction: {error}");
+                                }
+                            });
+                        },
+                        ButtonConfig {
+                            container_color: Some(colour::subtle_secondary()),
+                            state_elevation: None,
+                            ..Default::default()
+                        },
+                        move || Text(emoji).size(Sp(24.0)),
+                    )
+                })
+                .collect(),
+        )
+    }));
+    Column(Modifier::new().fill_max_width().gap(Dp(8.0))).with_children(rows)
 }
 
 pub(super) fn devices_sheet(controls: Option<AudioOutputControls>) -> View {

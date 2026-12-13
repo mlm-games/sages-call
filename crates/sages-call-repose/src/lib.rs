@@ -12,6 +12,7 @@
 
 pub mod devices;
 pub mod icons;
+pub mod qr;
 pub mod screen;
 pub mod tokens;
 pub mod video_tile;

@@ -31,6 +31,7 @@ repose-material = "0.39.0"
 wgpu = "30"
 bytemuck = { version = "1", features = ["derive"] }
 cpal = "0.18"
+qrcode = "0.14"
 
 [target.'cfg(target_os = "android")'.dependencies]
 winit = { version = "0.30", default-features = false, features = ["android-native-activity"] }

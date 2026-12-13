@@ -1,0 +1,19 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+      - uses: Swatinem/rust-cache@v2
+      - name: Install audio dev libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - name: Test pure-Rust surface
+        run: cargo test -p sages-call -p sages-call-repose -p matrix-rtc-matrix-sdk
+      - name: Check call-lab
+        run: cargo check -p call-lab
