@@ -30,7 +30,6 @@ repose-material = "0.39.0"
 
 wgpu = "30"
 bytemuck = { version = "1", features = ["derive"] }
-qrcode = "0.14"
 cpal = "0.18"
 
 [target.'cfg(target_os = "android")'.dependencies]

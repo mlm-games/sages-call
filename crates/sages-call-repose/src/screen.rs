@@ -65,6 +65,7 @@ struct CallUi {
     minimized: bool,
     grid: bool,
     hide_reactions: bool,
+    pinned: Option<TileId>,
 }
 
 #[derive(Clone, Copy)]
@@ -93,6 +94,7 @@ pub struct CallPresentation<'a> {
     pub local_preview: Option<Rc<sages_call::FrameSlot>>,
     pub set_media: Option<Rc<dyn Fn(CallMedia, bool)>>,
     pub audio_output: Option<AudioOutputControls>,
+    pub join: Option<Rc<dyn Fn()>>,
 }
 
 /// The call screen. Recomposes whenever the call's state changes.
@@ -156,6 +158,7 @@ fn call_screen_inner(
             local_preview: local_slot,
             set_media: None,
             audio_output: None,
+            join: None,
         },
     )
 }
@@ -178,11 +181,19 @@ fn call_screen_presented(
     let state = handle.state();
     let ui = (*remember_with_key("call:ui", || signal(CallUi::default()))).clone();
     if ui.get().minimized {
-        return minimized_bar(&handle, &state, ui, presentation.title);
+        return minimized_bar(
+            &handle,
+            &state,
+            ui,
+            presentation.title,
+            presentation.set_media.clone(),
+        );
     }
     match state.connection {
-        ConnectionState::Idle | ConnectionState::OpeningSlot => lobby(handle, &state, ui),
-        ConnectionState::Failed | ConnectionState::Ended => failure(&state),
+        ConnectionState::Idle | ConnectionState::OpeningSlot => {
+            lobby(handle, &state, ui, &presentation)
+        }
+        ConnectionState::Failed | ConnectionState::Ended => failure(&handle, &state),
         _ => in_call(handle, &state, ui, show_video, presentation),
     }
 }
@@ -202,46 +213,73 @@ fn shell(children: Vec<View>) -> View {
 // Lobby
 // ---------------------------------------------------------------------------
 
-fn lobby(handle: CallHandle, state: &CallState, ui: Signal<CallUi>) -> View {
-    let preview = Column(Modifier::new().fill_max_size())
-        .child(preview_tile(state))
-        .child(
-            Text(if state.local.camera_enabled {
-                text::WAITING
-            } else {
-                "Camera is off"
-            })
-            .size(Sp(14.0))
-            .color(colour::text_secondary()),
+fn lobby(
+    handle: CallHandle,
+    state: &CallState,
+    ui: Signal<CallUi>,
+    presentation: &CallPresentation<'_>,
+) -> View {
+    let mut preview_children = vec![preview_tile(state, presentation.local_preview.as_deref())];
+    if !state.local.camera_enabled {
+        preview_children.push(
+            Text("Camera is off")
+                .size(Sp(14.0))
+                .color(colour::text_secondary()),
         );
+    }
+    let preview = Column(Modifier::new().fill_max_size().gap(Dp(8.0)))
+        .with_children(preview_children);
 
-    let join = pill_button(text::JOIN_CALL, colour::accent(), {
-        let handle = handle.clone();
-        move || {
-            let handle = handle.clone();
-            let _ = handle;
-            tracing::info!("join requested");
-        }
-    });
-
-    shell(vec![
-        top_bar("Pre-join", state, ui.clone()),
-        Center(Modifier::new().weight(1.0)).child(
-            Column(Modifier::new().padding(Dp(24.0)).gap(Dp(24.0)))
-                .child(preview)
-                .child(join),
-        ),
-        controls(&handle, state, ui, None),
+    let sheet_presentation = CallPresentation {
+        title: presentation.title,
+        local_preview: presentation.local_preview.clone(),
+        set_media: presentation.set_media.clone(),
+        audio_output: presentation.audio_output.clone(),
+        join: presentation.join.clone(),
+    };
+    let mut center_children = vec![preview];
+    if let Some(join) = &presentation.join {
+        let join = join.clone();
+        center_children.push(pill_button(text::JOIN_CALL, colour::accent(), move || {
+            join();
+        }));
+    }
+    ZStack(Modifier::new().fill_max_size()).with_children(vec![
+        shell(vec![
+            top_bar(presentation.title, state, ui.clone()),
+            Center(Modifier::new().weight(1.0)).child(
+                Column(Modifier::new().padding(Dp(24.0)).gap(Dp(24.0)))
+                    .with_children(center_children),
+            ),
+            controls(&handle, state, ui.clone(), presentation.set_media.clone()),
+        ]),
+        sheet_layer(&handle, state, ui, sheet_presentation),
     ])
 }
 
-fn preview_tile(state: &CallState) -> View {
+fn preview_tile(state: &CallState, local_preview: Option<&sages_call::FrameSlot>) -> View {
     let label = state
         .tiles
         .iter()
         .find(|tile| tile.is_local)
         .map(display_name)
         .unwrap_or_else(|| text::YOU.to_owned());
+    let avatar = Center(Modifier::new().fill_max_size()).child(
+        Column(Modifier::new().gap(Dp(8.0))).child((
+            avatar_badge(&label, size::AVATAR_SPOTLIGHT),
+            Text(label).size(Sp(16.0)).color(colour::text_primary()),
+        )),
+    );
+    let content = match local_preview.filter(|_| state.local.camera_enabled) {
+        Some(slot) => ZStack(Modifier::new().fill_max_size()).with_children(vec![
+            avatar,
+            Embedded(
+                Modifier::new().fill_max_size(),
+                crate::video_tile::preview_payload(slot.clone(), "you"),
+            ),
+        ]),
+        None => avatar,
+    };
     UiBox(
         Modifier::new()
             .fill_max_width()
@@ -253,12 +291,7 @@ fn preview_tile(state: &CallState) -> View {
                 colour::subtle_secondary()
             }),
     )
-    .child(Center(Modifier::new().fill_max_size()).child(
-        Column(Modifier::new().gap(Dp(8.0))).child((
-            avatar_badge(&label, size::AVATAR_SPOTLIGHT),
-            Text(label).size(Sp(16.0)).color(colour::text_primary()),
-        )),
-    ))
+    .child(content)
 }
 
 // ---------------------------------------------------------------------------
@@ -281,7 +314,7 @@ fn in_call(
             state,
             show_video,
             presentation.local_preview.as_deref(),
-            &ui.get(),
+            ui.clone(),
         ),
         controls(&handle, state, ui.clone(), presentation.set_media.clone()),
     ]));
@@ -367,8 +400,9 @@ fn stage(
     state: &CallState,
     show_video: bool,
     local_preview: Option<&sages_call::FrameSlot>,
-    ui: &CallUi,
+    ui: Signal<CallUi>,
 ) -> View {
+    let ui_state = ui.get();
     let tiles: Vec<_> = state
         .tiles
         .iter()
@@ -386,14 +420,20 @@ fn stage(
             )),
         );
     }
-    let spotlight = (!ui.grid)
-        .then(|| {
-            tiles
-                .iter()
-                .copied()
-                .find(|tile| tile.id.kind == TileKind::ScreenShare)
-        })
-        .flatten();
+    let spotlight = ui_state
+        .pinned
+        .as_ref()
+        .and_then(|id| tiles.iter().copied().find(|tile| &tile.id == id))
+        .or_else(|| {
+            if ui_state.grid {
+                None
+            } else {
+                tiles
+                    .iter()
+                    .copied()
+                    .find(|tile| tile.id.kind == TileKind::ScreenShare)
+            }
+        });
     let width = repose_core::locals::get_window_container_width();
     let columns = if width >= 660.0 { 3 } else { 2 };
     let gap = Dp(8.0);
@@ -425,7 +465,8 @@ fn stage(
                 state,
                 show_video,
                 None,
-                ui.hide_reactions,
+                ui_state.hide_reactions,
+                ui.clone(),
             )),
         );
     }
@@ -437,7 +478,8 @@ fn stage(
                 state,
                 show_video,
                 local_preview,
-                ui.hide_reactions,
+                ui_state.hide_reactions,
+                ui.clone(),
             )
         });
         let placeholders = (row.len()..columns).map(|_| UiBox(Modifier::new().weight(1.0)));
@@ -466,6 +508,7 @@ fn tile_card(
     show_video: bool,
     local_preview: Option<&sages_call::FrameSlot>,
     hide_reactions: bool,
+    ui: Signal<CallUi>,
 ) -> View {
     let name = display_name(tile);
     let share = tile.id.kind == TileKind::ScreenShare;
@@ -514,12 +557,23 @@ fn tile_card(
         )
         .child(caption(tile)),
     );
+    let pin_id = tile.id.clone();
     Column(
         Modifier::new()
             .weight(1.0)
             .min_width(Dp::ZERO)
             .fill_max_height()
-            .clip_rounded(size::TILE_RADIUS),
+            .clip_rounded(size::TILE_RADIUS)
+            .on_click(move || {
+                let mut current = ui.get();
+                if current.pinned.as_ref() == Some(&pin_id) {
+                    current.pinned = None;
+                } else {
+                    current.grid = false;
+                    current.pinned = Some(pin_id.clone());
+                }
+                ui.set(current);
+            }),
     )
     .child(ZStack(Modifier::new().fill_max_size()).with_children(layers))
 }
@@ -990,6 +1044,7 @@ fn minimized_bar(
     state: &CallState,
     ui: Signal<CallUi>,
     room_name: &str,
+    media: Option<Rc<dyn Fn(CallMedia, bool)>>,
 ) -> View {
     let name = room_name.to_owned();
     Row(Modifier::new()
@@ -1013,17 +1068,14 @@ fn minimized_bar(
             } else {
                 icons::MIC_OFF
             },
-            state.local.microphone_enabled,
+            !state.local.microphone_enabled,
             false,
-            {
-                let ui = ui.clone();
-                move || {
-                    ui.set(CallUi {
-                        minimized: false,
-                        ..ui.get()
-                    })
-                }
-            },
+            media_action(
+                handle,
+                media,
+                CallMedia::Microphone,
+                !state.local.microphone_enabled,
+            ),
         ),
         Center(Modifier::new().weight(1.0)).child(
             Column(Modifier::new().gap(Dp(2.0))).child((
@@ -1045,10 +1097,19 @@ fn minimized_bar(
     ))
 }
 
-fn failure(state: &CallState) -> View {
+fn failure(handle: &CallHandle, state: &CallState) -> View {
     let (title, message) = match state.connection {
-        ConnectionState::Failed => ("Call failed", "Reconnecting…"),
-        _ => ("Call ended", "The call has ended."),
+        ConnectionState::Failed => (
+            "Call failed",
+            state
+                .diagnostics
+                .first()
+                .map(|d| d.message.clone())
+                .unwrap_or_else(|| {
+                    "The call could not be started. Check your connection and try again.".into()
+                }),
+        ),
+        _ => ("Call ended", "The call has ended.".into()),
     };
     shell(vec![
         Center(Modifier::new().weight(1.0)).child(
@@ -1065,6 +1126,16 @@ fn failure(state: &CallState) -> View {
                 ),
                 Text(title).size(Sp(22.0)).color(colour::text_primary()),
                 Text(message).size(Sp(14.0)).color(colour::text_secondary()),
+                diagnostics(state),
+                round_button(icons::HANG_UP, true, true, {
+                    let handle = handle.clone();
+                    move || {
+                        let handle = handle.clone();
+                        spawn_detached(async move {
+                            let _ = handle.leave().await;
+                        });
+                    }
+                }),
             )),
         ),
     ])
