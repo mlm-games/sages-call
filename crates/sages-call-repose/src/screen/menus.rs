@@ -349,6 +349,7 @@ pub(super) fn tile_menu_sheet(
     let member_id = member_id.to_owned();
     let mute_ui = ui.clone();
     let mute_handle = handle.clone();
+    let mute_member = member_id.clone();
     let mute_row = action_row(
         if muted { icons::MIC_OFF } else { icons::VOLUME },
         "Mute for me",
@@ -357,7 +358,7 @@ pub(super) fn tile_menu_sheet(
         move || {
             show_sheet(&mute_ui, Sheet::None, None);
             let handle = mute_handle.clone();
-            let member_id = member_id.clone();
+            let member_id = mute_member.clone();
             spawn_detached(async move {
                 if let Err(error) = handle.set_member_playback_muted(&member_id, !muted).await {
                     tracing::warn!("could not change playback mute: {error}");
