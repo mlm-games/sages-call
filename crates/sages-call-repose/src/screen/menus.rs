@@ -77,7 +77,6 @@ pub(super) fn settings_menu(ui: Signal<CallUi>) -> View {
                 )
             })
             .collect(),
-        ),
     )
 }
 
