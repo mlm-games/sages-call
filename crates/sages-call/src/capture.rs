@@ -5,7 +5,7 @@
 //! PipeWire portal; neither can be expressed as a portable Rust API. So the
 //! host pushes frames in through [`LocalCaptureIngress`] and Rust routes them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use thiserror::Error;
@@ -204,6 +204,8 @@ pub struct AudioMixer {
     resamplers: HashMap<String, Resampler>,
     /// Unmixed input, per member, in the sink's channel count.
     pending: HashMap<String, Vec<i16>>,
+    gains: HashMap<String, f32>,
+    muted: HashSet<String>,
 }
 
 impl AudioMixer {
@@ -214,6 +216,8 @@ impl AudioMixer {
             format,
             resamplers: HashMap::new(),
             pending: HashMap::new(),
+            gains: HashMap::new(),
+            muted: HashSet::new(),
         }
     }
 
@@ -223,6 +227,33 @@ impl AudioMixer {
 
     pub fn sink(&self) -> &Arc<dyn AudioSink> {
         &self.sink
+    }
+
+    /// Per-member playback gain ("mute for me" is gain 0 via `set_muted`).
+    /// Clamped to 0.0..=1.0: louder-than-life requests are a caller bug.
+    pub fn set_gain(&mut self, member_id: &str, gain: f32) {
+        let gain = gain.clamp(0.0, 1.0);
+        if gain >= 1.0 {
+            self.gains.remove(member_id);
+        } else {
+            self.gains.insert(member_id.to_owned(), gain);
+        }
+    }
+
+    pub fn set_muted(&mut self, member_id: &str, muted: bool) {
+        if muted {
+            self.muted.insert(member_id.to_owned());
+        } else {
+            self.muted.remove(member_id);
+        }
+    }
+
+    pub fn gain(&self, member_id: &str) -> f32 {
+        if self.muted.contains(member_id) {
+            0.0
+        } else {
+            self.gains.get(member_id).copied().unwrap_or(1.0)
+        }
     }
 
     /// Queue one member's audio. Frames may arrive interleaved and out of order
@@ -272,12 +303,16 @@ impl AudioMixer {
         }
 
         let mut mixed = vec![0f32; out_len];
-        for samples in &resampled {
+        for ((member_id, _), samples) in drained.iter().zip(&resampled) {
+            let gain = self.gain(member_id);
+            if gain == 0.0 {
+                continue;
+            }
             for (i, sample) in samples.iter().enumerate() {
                 if i >= out_len {
                     break;
                 }
-                mixed[i] += *sample as f32;
+                mixed[i] += *sample as f32 * gain;
             }
         }
 
@@ -296,6 +331,8 @@ impl AudioMixer {
     pub fn forget(&mut self, member_id: &str) {
         self.pending.remove(member_id);
         self.resamplers.remove(member_id);
+        self.gains.remove(member_id);
+        self.muted.remove(member_id);
     }
 
     /// Discard everything. Used on leave: leftover audio from a previous call
@@ -303,6 +340,8 @@ impl AudioMixer {
     pub fn reset(&mut self) {
         self.pending.clear();
         self.resamplers.clear();
+        self.gains.clear();
+        self.muted.clear();
     }
 
     pub fn pending_members(&self) -> usize {
@@ -370,4 +409,65 @@ fn to_sink_layout(frame: &PcmFrame, out_channels: u16) -> Vec<i16> {
             .collect();
     }
     frame.data.clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Default)]
+    struct CapturingSink {
+        written: Mutex<Vec<i16>>,
+    }
+
+    impl AudioSink for CapturingSink {
+        fn format(&self) -> SinkFormat {
+            SinkFormat::DEFAULT
+        }
+
+        fn write(&self, samples: &[i16]) -> Result<(), CaptureError> {
+            self.written.lock().unwrap().extend_from_slice(samples);
+            Ok(())
+        }
+    }
+
+    fn pcm(samples: &[i16]) -> PcmFrame {
+        PcmFrame::new(samples.to_vec(), 48_000, 1)
+    }
+
+    #[test]
+    fn muted_member_is_excluded_from_the_mix() {
+        let sink = Arc::new(CapturingSink::default());
+        let mut mixer = AudioMixer::new(sink.clone());
+        mixer.push("alice", &pcm(&[100, 100]));
+        mixer.push("bob", &pcm(&[900, 900]));
+        mixer.set_muted("bob", true);
+        mixer.flush().unwrap();
+        assert_eq!(*sink.written.lock().unwrap(), vec![100, 100]);
+    }
+
+    #[test]
+    fn gain_scales_one_member_only() {
+        let sink = Arc::new(CapturingSink::default());
+        let mut mixer = AudioMixer::new(sink.clone());
+        mixer.push("alice", &pcm(&[1000]));
+        mixer.push("bob", &pcm(&[1000]));
+        mixer.set_gain("bob", 0.5);
+        mixer.flush().unwrap();
+        assert_eq!(*sink.written.lock().unwrap(), vec![1500]);
+    }
+
+    #[test]
+    fn forget_restores_default_gain() {
+        let sink = Arc::new(CapturingSink::default());
+        let mut mixer = AudioMixer::new(sink.clone());
+        mixer.set_gain("bob", 0.25);
+        mixer.set_muted("bob", true);
+        mixer.forget("bob");
+        assert_eq!(mixer.gain("bob"), 1.0);
+        mixer.push("bob", &pcm(&[400]));
+        mixer.flush().unwrap();
+        assert_eq!(*sink.written.lock().unwrap(), vec![400]);
+    }
 }

@@ -219,6 +219,8 @@ pub fn snapshot(
         audio_levels: levels.clone(),
         active_speakers: active_speakers.to_vec(),
         reactions: Default::default(),
+        playback_muted: Default::default(),
+        playback_volumes: Default::default(),
         diagnostics,
     }
 }

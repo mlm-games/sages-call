@@ -61,8 +61,8 @@ pub use capture::{
 pub use errors::CallError;
 pub use frame::{FrameSlot, PixelFormat, Plane, Rotation, TileVideo, VideoFrame};
 pub use state::{
-    CallState, ConnectionState, Diagnostic, DiagnosticKind, LocalMediaState, Member, RenderHint,
-    SessionLifecycle, Tile, TileId, TileKind,
+    CallState, CameraFacing, ConnectionState, Diagnostic, DiagnosticKind, LocalMediaState, Member,
+    RenderHint, SessionLifecycle, Tile, TileId, TileKind,
 };
 
 #[cfg(feature = "fake")]

@@ -44,6 +44,7 @@ enum Sheet {
     None,
     Settings,
     Invite,
+    TileMenu,
     Reactions,
     Devices,
     Camera,
@@ -67,6 +68,7 @@ struct CallUi {
     grid: bool,
     hide_reactions: bool,
     pinned: Option<TileId>,
+    tile_menu_member: Option<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -97,6 +99,9 @@ pub struct CallPresentation<'a> {
     pub audio_output: Option<AudioOutputControls>,
     pub join: Option<Rc<dyn Fn()>>,
     pub invite_url: Option<String>,
+    /// Host can flip the local camera lens (Android). `None` hides the
+    /// switch-camera action, mirroring Element Call's null check.
+    pub switch_camera: Option<Rc<dyn Fn()>>,
 }
 
 /// The call screen. Recomposes whenever the call's state changes.
@@ -152,6 +157,13 @@ fn call_screen_inner(
     local_slot: Option<Rc<sages_call::FrameSlot>>,
     room_name: &str,
 ) -> View {
+    let switch_handle = handle.clone();
+    let switch_camera = Rc::new(move || {
+        let handle = switch_handle.clone();
+        spawn_detached(async move {
+            let _ = handle.switch_camera().await;
+        });
+    });
     call_screen_presented(
         handle,
         show_video,
@@ -162,6 +174,7 @@ fn call_screen_inner(
             audio_output: None,
             join: None,
             invite_url: None,
+            switch_camera: Some(switch_camera),
         },
     )
 }
@@ -240,6 +253,7 @@ fn lobby(
         audio_output: presentation.audio_output.clone(),
         join: presentation.join.clone(),
         invite_url: presentation.invite_url.clone(),
+        switch_camera: presentation.switch_camera.clone(),
     };
     let mut center_children = vec![preview];
     if let Some(join) = &presentation.join {
@@ -324,6 +338,7 @@ fn in_call(
             state,
             show_video,
             presentation.local_preview.as_deref(),
+            presentation.switch_camera.clone(),
             ui.clone(),
         ),
         controls(
@@ -423,6 +438,7 @@ fn stage(
     state: &CallState,
     show_video: bool,
     local_preview: Option<&sages_call::FrameSlot>,
+    switch_camera: Option<Rc<dyn Fn()>>,
     ui: Signal<CallUi>,
 ) -> View {
     let ui_state = ui.get();
@@ -507,6 +523,7 @@ fn stage(
                 None,
                 ui_state.hide_reactions,
                 None,
+                switch_camera.clone(),
                 ui.clone(),
             )),
         );
@@ -521,6 +538,7 @@ fn stage(
                 local_preview,
                 ui_state.hide_reactions,
                 None,
+                switch_camera.clone(),
                 ui.clone(),
             )
         });
@@ -559,6 +577,7 @@ fn stage(
                 local_preview,
                 ui_state.hide_reactions,
                 Some((Dp(88.0), Dp(132.0))),
+                switch_camera.clone(),
                 ui.clone(),
             )),
         ]),
@@ -574,6 +593,7 @@ fn tile_card(
     local_preview: Option<&sages_call::FrameSlot>,
     hide_reactions: bool,
     fixed_size: Option<(Dp, Dp)>,
+    switch_camera: Option<Rc<dyn Fn()>>,
     ui: Signal<CallUi>,
 ) -> View {
     let name = display_name(tile);
@@ -627,9 +647,42 @@ fn tile_card(
                 Modifier::new()
                     .absolute()
                     .offset_top(Dp(8.0))
-                    .offset_right(Dp(8.0)),
+                    .offset_right(Dp(44.0)),
             )
             .child(Text(emoji.clone()).size(Sp(30.0))),
+        );
+    }
+    if !share {
+        let menu_ui = ui.clone();
+        let menu_member = tile.id.member_id.clone();
+        layers.push(
+            UiBox(
+                Modifier::new()
+                    .absolute()
+                    .offset_top(Dp(4.0))
+                    .offset_right(Dp(4.0)),
+            )
+            .child(
+                UiBox(
+                    Modifier::new()
+                        .size(Dp(32.0), Dp(32.0))
+                        .clip_rounded(Dp(16.0))
+                        .background(colour::scrim())
+                        .on_click(move || {
+                            let mut current = menu_ui.get();
+                            current.tile_menu_member = Some(menu_member.clone());
+                            menu_ui.set(current);
+                            show_sheet(&menu_ui, Sheet::TileMenu, None);
+                        }),
+                )
+                .child(
+                    Center(Modifier::new().fill_max_size()).child(
+                        Icon(icons::MORE)
+                            .size(Sp(18.0))
+                            .color(colour::text_primary()),
+                    ),
+                ),
+            ),
         );
     }
     layers.push(
@@ -1090,6 +1143,16 @@ fn sheet_layer(
         ),
         Sheet::Layout => ("Preferences", layout_sheet(ui.clone())),
         Sheet::Details => ("Connection details", connection_sheet(state)),
+        Sheet::TileMenu => (
+            "Options",
+            tile_menu_sheet(
+                handle,
+                state,
+                ui.clone(),
+                presentation.switch_camera.clone(),
+                current.tile_menu_member.as_deref(),
+            ),
+        ),
     };
     let back = parent
         .map(|parent| {

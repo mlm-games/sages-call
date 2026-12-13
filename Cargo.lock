@@ -5710,6 +5710,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 
 [[package]]
+name = "qrcode"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
+dependencies = [
+ "image",
+]
+
+[[package]]
 name = "quick-xml"
 version = "0.41.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6748,6 +6757,7 @@ dependencies = [
  "anyhow",
  "bytemuck",
  "cpal",
+ "qrcode",
  "repose-core",
  "repose-material",
  "repose-platform",
@@ -9592,11 +9602,6 @@ dependencies = [
 ]
 
 [[patch.unused]]
-name = "matrix-sdk-search"
-version = "0.20.0"
-source = "git+https://github.com/mlm-games/matrix-rust-sdk?rev=03b8374000f92163a395fb3ccd643b1195802c7c#03b8374000f92163a395fb3ccd643b1195802c7c"
-
-[[patch.unused]]
 name = "async-compat"
 version = "0.2.5"
 source = "git+https://github.com/element-hq/async-compat?rev=5a27c8b290f1f1dcfc0c4ec22c464e38528aa591#5a27c8b290f1f1dcfc0c4ec22c464e38528aa591"
@@ -9605,3 +9610,8 @@ source = "git+https://github.com/element-hq/async-compat?rev=5a27c8b290f1f1dcfc0
 name = "zxcvbn"
 version = "3.1.1"
 source = "git+https://github.com/shssoichiro/zxcvbn-rs?rev=4e8e784b23541d118800df84feedf8160879d1af#4e8e784b23541d118800df84feedf8160879d1af"
+
+[[patch.unused]]
+name = "matrix-sdk-search"
+version = "0.20.0"
+source = "git+https://github.com/mlm-games/matrix-rust-sdk?rev=03b8374000f92163a395fb3ccd643b1195802c7c#03b8374000f92163a395fb3ccd643b1195802c7c"

@@ -163,6 +163,17 @@ pub enum Command {
     SetScreenShare(bool, oneshot::Sender<Result<(), CallError>>),
     SetHandRaised(bool, oneshot::Sender<Result<(), CallError>>),
     SendReaction(String, String, oneshot::Sender<Result<(), CallError>>),
+    SetPlaybackMuted {
+        member_id: String,
+        muted: bool,
+        reply: oneshot::Sender<Result<(), CallError>>,
+    },
+    SetPlaybackVolume {
+        member_id: String,
+        volume: f32,
+        reply: oneshot::Sender<Result<(), CallError>>,
+    },
+    SwitchCamera(oneshot::Sender<Result<(), CallError>>),
     SetRenderHint {
         tile: TileId,
         hint: RenderHint,
@@ -233,6 +244,43 @@ impl CallHandle {
 
     pub async fn set_hand_raised(&self, raised: bool) -> Result<(), CallError> {
         self.reply(|tx| Command::SetHandRaised(raised, tx)).await
+    }
+
+    /// Mute one remote member for me only: their audio leaves the mix, their
+    /// tile and signalling are untouched.
+    pub async fn set_member_playback_muted(
+        &self,
+        member_id: &str,
+        muted: bool,
+    ) -> Result<(), CallError> {
+        self.reply(|tx| Command::SetPlaybackMuted {
+            member_id: member_id.to_owned(),
+            muted,
+            reply: tx,
+        })
+        .await
+    }
+
+    /// Per-member playback gain, 0.0..=1.0. 1.0 is the default and clears
+    /// any stored override.
+    pub async fn set_member_playback_volume(
+        &self,
+        member_id: &str,
+        volume: f32,
+    ) -> Result<(), CallError> {
+        self.reply(|tx| Command::SetPlaybackVolume {
+            member_id: member_id.to_owned(),
+            volume,
+            reply: tx,
+        })
+        .await
+    }
+
+    /// Flip the local camera between front and back. The capture host owns
+    /// the lens itself; this records the intent in call state so a host that
+    /// observes state (or a UI) can act on it.
+    pub async fn switch_camera(&self) -> Result<(), CallError> {
+        self.reply(Command::SwitchCamera).await
     }
 
     pub async fn send_reaction(&self, emoji: &str, name: &str) -> Result<(), CallError> {
@@ -362,6 +410,8 @@ pub fn spawn(rt: tokio::runtime::Handle, sink: Arc<dyn AudioSink>) -> CallHandle
                 writes: Vec::new(),
                 publications: Publications::default(),
                 mixer: Arc::new(Mutex::new(AudioMixer::new(sink))),
+                playback_muted: HashMap::new(),
+                playback_volumes: HashMap::new(),
                 levels: HashMap::new(),
                 active_speakers: Vec::new(),
                 reactions: HashMap::new(),
@@ -412,6 +462,7 @@ struct Publications {
     microphone: Option<Publication>,
     camera: Option<Publication>,
     screen: Option<Publication>,
+    camera_facing: crate::state::CameraFacing,
 }
 
 impl Publications {
@@ -426,7 +477,12 @@ impl Publications {
             // A share is "sharing" while it is published and unmuted: publication
             // state, not intent, so it goes false however the share ended.
             is_screen_sharing: on(CaptureSource::ScreenShare),
+            camera_facing: self.camera_facing,
         }
+    }
+
+    fn toggle_camera_facing(&mut self) {
+        self.camera_facing = self.camera_facing.toggled();
     }
 
     fn for_source(
@@ -529,6 +585,8 @@ struct Actor {
     writes: Vec<Task>,
     publications: Publications,
     mixer: Arc<Mutex<AudioMixer>>,
+    playback_muted: HashMap<String, bool>,
+    playback_volumes: HashMap<String, f32>,
     levels: HashMap<String, f32>,
     active_speakers: Vec<String>,
     reactions: HashMap<String, (String, Instant)>,
@@ -775,6 +833,43 @@ impl Actor {
                 let _ = reply.send(result);
                 true
             }
+            Command::SetPlaybackMuted {
+                member_id,
+                muted,
+                reply,
+            } => {
+                self.mixer.lock().await.set_muted(&member_id, muted);
+                if muted {
+                    self.playback_muted.insert(member_id, muted);
+                } else {
+                    self.playback_muted.remove(&member_id);
+                }
+                self.after(&Ok::<(), CallError>(()));
+                let _ = reply.send(Ok(()));
+                true
+            }
+            Command::SetPlaybackVolume {
+                member_id,
+                volume,
+                reply,
+            } => {
+                let volume = volume.clamp(0.0, 1.0);
+                self.mixer.lock().await.set_gain(&member_id, volume);
+                if volume >= 1.0 {
+                    self.playback_volumes.remove(&member_id);
+                } else {
+                    self.playback_volumes.insert(member_id, volume);
+                }
+                self.after(&Ok::<(), CallError>(()));
+                let _ = reply.send(Ok(()));
+                true
+            }
+            Command::SwitchCamera(reply) => {
+                self.publications.toggle_camera_facing();
+                self.after(&Ok::<(), CallError>(()));
+                let _ = reply.send(Ok(()));
+                true
+            }
             Command::SetRenderHint { tile, hint } => {
                 let constraints = crate::backend::constraint_for(hint, &self.lifecycle);
                 if let Some(backend) = self.backend.as_ref() {
@@ -893,6 +988,8 @@ impl Actor {
         self.capture_seen.lock().expect("capture seen").clear();
         self.pending_video.lock().expect("pending video").clear();
         self.slots.lock().await.clear();
+        self.playback_muted.clear();
+        self.playback_volumes.clear();
         self.mixer.lock().await.reset();
 
         let result = backend.leave().await;
@@ -1132,6 +1229,8 @@ impl Actor {
             state.audio_levels.clear();
             state.active_speakers.clear();
             state.reactions.clear();
+            state.playback_muted.clear();
+            state.playback_volumes.clear();
             self.merge_pending_diagnostics(&mut state);
             let _ = self.state_tx.send_replace(state);
             return;
@@ -1159,6 +1258,12 @@ impl Actor {
             .iter()
             .map(|(id, (emoji, _))| (id.clone(), emoji.clone()))
             .collect();
+        self.playback_muted
+            .retain(|id, _| state.member(id).is_some());
+        self.playback_volumes
+            .retain(|id, _| state.member(id).is_some());
+        state.playback_muted = self.playback_muted.clone();
+        state.playback_volumes = self.playback_volumes.clone();
 
         self.reconcile_pumps(&state);
         self.note_stale_tiles(&mut state);

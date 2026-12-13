@@ -128,6 +128,24 @@ pub struct StreamState {
     pub muted: bool,
 }
 
+/// Which way the local camera faces. The capture host owns the actual lens;
+/// this is the switch intent the UI and the host both read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CameraFacing {
+    #[default]
+    Front,
+    Back,
+}
+
+impl CameraFacing {
+    pub fn toggled(self) -> Self {
+        match self {
+            Self::Front => Self::Back,
+            Self::Back => Self::Front,
+        }
+    }
+}
+
 /// Our own publication state. Publication state, not intent: it goes false
 /// however the publication ended.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -137,6 +155,7 @@ pub struct LocalMediaState {
     pub screen_share_enabled: bool,
     /// A screen-share publication is up *and unmuted*.
     pub is_screen_sharing: bool,
+    pub camera_facing: CameraFacing,
 }
 
 impl LocalMediaState {
@@ -217,6 +236,12 @@ pub struct CallState {
     pub audio_levels: HashMap<String, f32>,
     pub active_speakers: Vec<String>,
     pub reactions: HashMap<String, String>,
+    /// Per-member playback mute ("mute for me"), keyed by membership ID.
+    /// Only non-default entries are present.
+    pub playback_muted: HashMap<String, bool>,
+    /// Per-member playback gain 0.0..=1.0, keyed by membership ID.
+    /// Only non-default entries are present.
+    pub playback_volumes: HashMap<String, f32>,
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -232,6 +257,14 @@ impl CallState {
     /// Our own tile, beside the ranked list rather than in it.
     pub fn own_tile(&self) -> Option<&Tile> {
         self.tiles.iter().find(|t| t.is_local)
+    }
+
+    pub fn playback_muted(&self, member_id: &str) -> bool {
+        self.playback_muted.get(member_id).copied().unwrap_or(false)
+    }
+
+    pub fn playback_volume(&self, member_id: &str) -> f32 {
+        self.playback_volumes.get(member_id).copied().unwrap_or(1.0)
     }
 
     pub fn clear_problems(&mut self) {

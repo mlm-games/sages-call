@@ -295,3 +295,105 @@ pub(super) fn connection_sheet(state: &CallState) -> View {
         diagnostics(state),
     ))
 }
+
+pub(super) fn tile_menu_sheet(
+    handle: &CallHandle,
+    state: &CallState,
+    ui: Signal<CallUi>,
+    switch_camera: Option<Rc<dyn Fn()>>,
+    member_id: Option<&str>,
+) -> View {
+    use repose_material::material3::{Slider, SliderConfig};
+
+    let Some(member_id) = member_id else {
+        return UiBox(Modifier::new());
+    };
+    let Some(member) = state.members.iter().find(|m| m.member_id == member_id) else {
+        return UiBox(Modifier::new());
+    };
+    let name = if member.is_local {
+        text::YOU.to_owned()
+    } else {
+        short_user(&member.user_id)
+    };
+    let header = Text(name).size(Sp(15.0)).color(colour::text_primary());
+    if member.is_local {
+        let facing = match state.local.camera_facing {
+            sages_call::CameraFacing::Front => "Front camera",
+            sages_call::CameraFacing::Back => "Back camera",
+        };
+        return Column(Modifier::new().fill_max_width().gap(Dp(6.0))).child((
+            header,
+            match switch_camera {
+                Some(switch) => {
+                    let switch_ui = ui.clone();
+                    action_row(
+                        icons::CAMERA,
+                        "Switch camera",
+                        facing,
+                        None,
+                        move || {
+                            show_sheet(&switch_ui, Sheet::None, None);
+                            switch();
+                        },
+                    )
+                }
+                None => Text("Camera switching is not available on this device.")
+                    .size(Sp(14.0))
+                    .color(colour::text_secondary()),
+            },
+        ));
+    }
+    let muted = state.playback_muted(member_id);
+    let volume = state.playback_volume(member_id);
+    let member_id = member_id.to_owned();
+    let mute_ui = ui.clone();
+    let mute_handle = handle.clone();
+    let mute_row = action_row(
+        if muted { icons::MIC_OFF } else { icons::VOLUME },
+        "Mute for me",
+        "",
+        muted.then_some(icons::CHECK),
+        move || {
+            show_sheet(&mute_ui, Sheet::None, None);
+            let handle = mute_handle.clone();
+            let member_id = member_id.clone();
+            spawn_detached(async move {
+                if let Err(error) = handle.set_member_playback_muted(&member_id, !muted).await {
+                    tracing::warn!("could not change playback mute: {error}");
+                }
+            });
+        },
+    );
+    let volume_handle = handle.clone();
+    let volume_member = member_id.to_owned();
+    let volume_row = Row(
+        Modifier::new()
+            .fill_max_width()
+            .min_height(Dp(56.0))
+            .padding(Dp(12.0))
+            .gap(Dp(12.0))
+            .align_items(AlignItems::CENTER),
+    )
+    .child((
+        Icon(icons::VOLUME).size(Sp(22.0)).color(colour::text_primary()),
+        Text("Volume").size(Sp(15.0)).color(colour::text_primary()),
+        Slider(
+            volume,
+            (0.0, 1.0),
+            Some(0.05),
+            move |value| {
+                let handle = volume_handle.clone();
+                let member_id = volume_member.clone();
+                spawn_detached(async move {
+                    let _ = handle.set_member_playback_volume(&member_id, value).await;
+                });
+            },
+            SliderConfig {
+                modifier: Modifier::new().weight(1.0).min_width(Dp::ZERO),
+                ..Default::default()
+            },
+        ),
+    ));
+    Column(Modifier::new().fill_max_width().gap(Dp(6.0))).child((header, mute_row, volume_row))
+}

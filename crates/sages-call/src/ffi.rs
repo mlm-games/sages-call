@@ -225,6 +225,15 @@ pub struct FfiLocalMediaState {
     /// `screen_share_enabled`, because a share that is published-but-stopped
     /// looks enabled and shows nothing.
     pub is_screen_sharing: bool,
+    /// "front" or "back": which way the local camera faces.
+    pub camera_facing: String,
+}
+
+#[derive(uniffi::Record, Clone, Debug)]
+pub struct FfiPlayback {
+    pub member_id: String,
+    pub muted: bool,
+    pub volume: f32,
 }
 
 #[derive(uniffi::Record, Clone, Debug)]
@@ -238,6 +247,9 @@ pub struct FfiCallState {
     /// Audio level 0.0..=1.0 per membership. Empty when the engine reports no
     /// level, which is not the same as silence.
     pub audio_levels: Vec<FfiAudioLevel>,
+    /// Per-member playback overrides ("mute for me" / volume), only where
+    /// they differ from the defaults.
+    pub playback: Vec<FfiPlayback>,
 }
 
 #[derive(uniffi::Record, Clone, Debug)]
@@ -484,6 +496,10 @@ fn local_media(state: &LocalMediaState) -> FfiLocalMediaState {
         camera_enabled: state.camera_enabled,
         screen_share_enabled: state.screen_share_enabled,
         is_screen_sharing: state.is_screen_sharing,
+        camera_facing: match state.camera_facing {
+            crate::state::CameraFacing::Front => "front".into(),
+            crate::state::CameraFacing::Back => "back".into(),
+        },
     }
 }
 
@@ -502,6 +518,21 @@ pub fn to_ffi_state(state: &CallState) -> FfiCallState {
                 active: state.active_speakers.contains(member_id),
             })
             .collect(),
+        playback: {
+            let ids: std::collections::HashSet<&str> = state
+                .playback_muted
+                .keys()
+                .chain(state.playback_volumes.keys())
+                .map(|id| id.as_str())
+                .collect();
+            ids.into_iter()
+                .map(|member_id| FfiPlayback {
+                    member_id: member_id.to_owned(),
+                    muted: state.playback_muted(member_id),
+                    volume: state.playback_volume(member_id),
+                })
+                .collect()
+        },
     }
 }
 
@@ -868,6 +899,32 @@ impl FfiCall {
             .send_reaction(&emoji, &name)
             .await
             .map_err(FfiCallError::from)
+    }
+
+    pub async fn set_member_playback_muted(
+        &self,
+        member_id: String,
+        muted: bool,
+    ) -> Result<(), FfiCallError> {
+        self.inner
+            .set_member_playback_muted(&member_id, muted)
+            .await
+            .map_err(FfiCallError::from)
+    }
+
+    pub async fn set_member_playback_volume(
+        &self,
+        member_id: String,
+        volume: f32,
+    ) -> Result<(), FfiCallError> {
+        self.inner
+            .set_member_playback_volume(&member_id, volume)
+            .await
+            .map_err(FfiCallError::from)
+    }
+
+    pub async fn switch_camera(&self) -> Result<(), FfiCallError> {
+        self.inner.switch_camera().await.map_err(FfiCallError::from)
     }
 
     /// Hand a captured camera frame to the call. The host owns the camera; this
