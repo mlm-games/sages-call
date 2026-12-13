@@ -15,7 +15,7 @@ serde = "1"
 serde_json = "1"
 async-trait = "0.1"
 log = "0.4"
-tokio = "1"
+tokio.workspace = true
 
 matrix-sdk = { workspace = true, features = ["experimental-send-custom-to-device", "unstable-msc4354", "e2e-encryption"] }
 matrix-sdk-base = { git = "https://github.com/mlm-games/matrix-rust-sdk", rev = "03b8374000f92163a395fb3ccd643b1195802c7c", features = ["e2e-encryption"] }

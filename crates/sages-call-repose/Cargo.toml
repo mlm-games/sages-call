@@ -11,7 +11,7 @@ publish = false
 [dependencies]
 sages-call = { workspace = true }
 anyhow = { workspace = true }
-tokio = { workspace = true, features = ["rt-multi-thread"] }
+tokio = { workspace = true }
 tracing = { workspace = true }
 
 # Repose, by path while it is unpublished-in-this-workspace, from the registry

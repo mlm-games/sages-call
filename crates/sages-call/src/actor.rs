@@ -76,7 +76,22 @@ const ACTOR_TICK: Duration = Duration::from_millis(20);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CallIntent {
     StartCall,
+    StartCallVoiceDm,
     JoinExisting,
+    JoinExistingVoiceDm,
+}
+
+impl CallIntent {
+    /// Starting intents may open a slot and ring; joining intents must do neither.
+    pub fn is_start(self) -> bool {
+        matches!(self, Self::StartCall | Self::StartCallVoiceDm)
+    }
+
+    /// Voice intents start joined with the camera off; video stays available on
+    /// demand through the usual camera toggle.
+    pub fn is_voice_only(self) -> bool {
+        matches!(self, Self::StartCallVoiceDm | Self::JoinExistingVoiceDm)
+    }
 }
 
 /// What a host asks for when it starts a call.
@@ -103,6 +118,20 @@ impl StartRequest {
 
     /// A call this client is joining. Never opens a slot, never rings.
     pub fn join_existing() -> Self {
+        Self::default()
+    }
+
+    /// A voice call this client is starting in a DM: open the slot, ring the
+    /// room, and start with the camera off.
+    pub fn start_call_voice_dm() -> Self {
+        Self {
+            ring: true,
+            ..Self::default()
+        }
+    }
+
+    /// A voice call this client is joining. Never opens a slot, never rings.
+    pub fn join_existing_voice_dm() -> Self {
         Self::default()
     }
 }
@@ -791,8 +820,12 @@ impl Actor {
         }
         self.diagnostics.clear();
         self.set_connection(match intent {
-            CallIntent::StartCall => ConnectionState::OpeningSlot,
-            CallIntent::JoinExisting => ConnectionState::Joining,
+            CallIntent::StartCall | CallIntent::StartCallVoiceDm => {
+                ConnectionState::OpeningSlot
+            }
+            CallIntent::JoinExisting | CallIntent::JoinExistingVoiceDm => {
+                ConnectionState::Joining
+            }
         });
         // `set_connection` republishes the state it found, so a previous
         // attempt's failure would ride along under this one's banner.

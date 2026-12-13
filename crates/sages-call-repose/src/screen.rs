@@ -1110,9 +1110,8 @@ static SLOT_RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::O
 fn spawn_detached<F: std::future::Future<Output = ()> + Send + 'static>(future: F) {
     static RT: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
     let runtime = RT.get_or_init(|| {
-        tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .enable_all()
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
             .build()
             .expect("a runtime for call controls")
     });

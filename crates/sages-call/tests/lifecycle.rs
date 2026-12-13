@@ -452,6 +452,47 @@ async fn a_call_can_be_redialled_on_the_same_handle() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn voice_dm_intents_start_and_join() {
+    assert!(CallIntent::StartCallVoiceDm.is_start());
+    assert!(CallIntent::StartCallVoiceDm.is_voice_only());
+    assert!(CallIntent::JoinExistingVoiceDm.is_voice_only());
+    assert!(!CallIntent::JoinExistingVoiceDm.is_start());
+
+    let handle = sages_call::actor::spawn(
+        tokio::runtime::Handle::current(),
+        Arc::new(sages_call::NullAudioSink::new(SinkFormat::DEFAULT)),
+    );
+    let call = Watched::new(handle);
+    call.handle()
+        .start(
+            |_request| Box::new(sages_call::fake::FakeBackend::new(FakeConfig::default())),
+            CallIntent::StartCallVoiceDm,
+            StartRequest::start_call_voice_dm(),
+        )
+        .await
+        .expect("voice DM start");
+    call.eventually("the voice DM call to connect", |state| {
+        state.connection == ConnectionState::Connected
+    })
+    .await;
+    call.handle().leave().await.expect("leave");
+
+    call.handle()
+        .start(
+            |_request| Box::new(sages_call::fake::FakeBackend::new(FakeConfig::default())),
+            CallIntent::JoinExistingVoiceDm,
+            StartRequest::join_existing_voice_dm(),
+        )
+        .await
+        .expect("voice DM join");
+    call.eventually("the rejoined voice DM call to connect", |state| {
+        state.connection == ConnectionState::Connected
+    })
+    .await;
+    call.handle().leave().await.expect("leave");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_tile_that_publishes_but_sends_nothing_is_reported() {
     // The most common MatrixRTC failure in the field: connected, roster correct,
     // nothing decoding. A UI with no diagnostic for it shows black rectangles

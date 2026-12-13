@@ -137,7 +137,7 @@ impl CallBackend for Livekit {
         // Only a start may ring or notify. Joining quietly is what joining
         // someone else's call means; a notification on a join would summon the
         // room a second time.
-        let calling = request.intent == CallIntent::StartCall;
+        let calling = request.intent.is_start();
         options.kind = if room.is_dm() {
             CallKind::Direct {
                 ring: (calling && request.ring).then(RingConfig::default),

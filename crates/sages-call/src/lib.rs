@@ -33,6 +33,11 @@ pub mod fake;
 #[cfg(feature = "ffi")]
 pub mod ffi;
 
+#[cfg(all(feature = "matrixrtc", target_family = "wasm"))]
+compile_error!(
+    "the matrixrtc transport needs libwebrtc and tokio networking, neither of which builds for wasm32-unknown-unknown; use a native target or the fake backend there"
+);
+
 #[cfg(feature = "matrixrtc")]
 pub mod matrixrtc;
 

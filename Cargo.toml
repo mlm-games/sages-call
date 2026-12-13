@@ -18,7 +18,7 @@ bytemuck = "1"
 # No `rt-multi-thread` at the workspace level: it is a `compile_error!` on
 # wasm32, and `sages-call` builds there. The crates that actually build a
 # multi-thread runtime opt in themselves.
-tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+tokio = { version = "1", default-features = false, features = ["rt", "sync", "time", "macros"] }
 futures-util = "0.3"
 thiserror = "2"
 tracing = { version = "0.1", default-features = false, features = ["std"] }

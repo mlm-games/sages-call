@@ -530,15 +530,21 @@ pub fn to_ffi_members(state: &CallState) -> Vec<FfiMembership> {
 pub enum FfiCallIntent {
     /// Open a slot and ring the room.
     StartCall,
+    /// Open a slot and ring the room for a voice-only DM call.
+    StartCallVoiceDm,
     /// Join an existing call. Never opens a slot, never rings.
     JoinExisting,
+    /// Join an existing voice DM call. Never opens a slot, never rings.
+    JoinExistingVoiceDm,
 }
 
 impl FfiCallIntent {
     fn into_rust(self) -> crate::actor::CallIntent {
         match self {
             Self::StartCall => crate::actor::CallIntent::StartCall,
+            Self::StartCallVoiceDm => crate::actor::CallIntent::StartCallVoiceDm,
             Self::JoinExisting => crate::actor::CallIntent::JoinExisting,
+            Self::JoinExistingVoiceDm => crate::actor::CallIntent::JoinExistingVoiceDm,
         }
     }
 }
