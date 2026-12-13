@@ -389,13 +389,22 @@ pub fn spawn(rt: tokio::runtime::Handle, sink: Arc<dyn AudioSink>) -> CallHandle
 /// The handle and the on/off flag are separate, and the difference is the whole
 /// point. A camera or microphone that is switched off stays **published and
 /// muted**: peers must be able to tell a deliberate "off" from a sender that has
-/// wedged. So "off" is not "no handle" — it is a handle plus `on = false`. Only a
-/// screen share is retracted, because a share has no "off" state and a muted one
-/// leaves peers rendering an empty tile until it times out.
+/// wedged. So "off" is not "no handle" — it is a handle in the `Muted` state.
+/// Only a screen share is retracted, because a share has no "off" state and a
+/// muted one leaves peers rendering an empty tile until it times out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PubState {
+    /// Published and muted by the user.
+    Muted,
+    /// Published muted, waiting for the first captured frame before unmuting.
+    Pending,
+    /// Published and sending.
+    Live,
+}
+
 struct Publication {
     handle: Arc<dyn matrix_rtc_media::LocalTrackHandle>,
-    on: bool,
-    pending: bool,
+    state: PubState,
 }
 
 #[derive(Default)]
@@ -409,14 +418,14 @@ impl Publications {
     /// What the UI shows: whether each source is currently sending. A published
     /// but muted stream reports `false`, which is what "switched off" means.
     fn state(&self) -> LocalMediaState {
-        let on = |publication: &Option<Publication>| publication.as_ref().is_some_and(|p| p.on);
+        let on = |source| self.slot(source).is_some_and(|p| p.state == PubState::Live);
         LocalMediaState {
-            microphone_enabled: on(&self.microphone),
-            camera_enabled: on(&self.camera),
-            screen_share_enabled: on(&self.screen),
+            microphone_enabled: on(CaptureSource::Microphone),
+            camera_enabled: on(CaptureSource::Camera),
+            screen_share_enabled: on(CaptureSource::ScreenShare),
             // A share is "sharing" while it is published and unmuted: publication
             // state, not intent, so it goes false however the share ended.
-            is_screen_sharing: on(&self.screen),
+            is_screen_sharing: on(CaptureSource::ScreenShare),
         }
     }
 
@@ -424,30 +433,34 @@ impl Publications {
         &self,
         source: CaptureSource,
     ) -> Option<Arc<dyn matrix_rtc_media::LocalTrackHandle>> {
-        let publication = match source {
-            CaptureSource::Camera => self.camera.as_ref(),
-            CaptureSource::ScreenShare => self.screen.as_ref(),
-            CaptureSource::Microphone => self.microphone.as_ref(),
-        };
-        publication.map(|p| p.handle.clone())
+        self.slot(source).map(|p| p.handle.clone())
     }
 
     fn is_on(&self, source: CaptureSource) -> bool {
-        self.get(source).is_some_and(|p| p.on)
+        self.slot(source).is_some_and(|p| p.state == PubState::Live)
     }
 
     /// Published muted and still waiting for its first captured frame. A
-    /// publication the user muted is off but not pending: the tick must not
+    /// publication the user muted is `Muted`, not pending: the tick must not
     /// unmute it just because the host is still pushing frames.
     fn is_pending(&self, source: CaptureSource) -> bool {
-        self.get(source).is_some_and(|p| p.pending)
+        self.slot(source)
+            .is_some_and(|p| p.state == PubState::Pending)
     }
 
-    fn get(&self, source: CaptureSource) -> Option<&Publication> {
+    fn slot(&self, source: CaptureSource) -> Option<&Publication> {
         match source {
             CaptureSource::Camera => self.camera.as_ref(),
             CaptureSource::ScreenShare => self.screen.as_ref(),
             CaptureSource::Microphone => self.microphone.as_ref(),
+        }
+    }
+
+    fn slot_mut(&mut self, source: CaptureSource) -> Option<&mut Publication> {
+        match source {
+            CaptureSource::Camera => self.camera.as_mut(),
+            CaptureSource::ScreenShare => self.screen.as_mut(),
+            CaptureSource::Microphone => self.microphone.as_mut(),
         }
     }
 
@@ -459,8 +472,11 @@ impl Publications {
     ) {
         let slot = Publication {
             handle,
-            on,
-            pending: !on,
+            state: if on {
+                PubState::Live
+            } else {
+                PubState::Pending
+            },
         };
         match source {
             CaptureSource::Camera => self.camera = Some(slot),
@@ -469,17 +485,12 @@ impl Publications {
         }
     }
 
-    /// Flip the on/off flag without giving up the handle. Only valid when one is
-    /// already published; a caller that wants a handle must use [`Self::set`].
-    fn mark(&mut self, source: CaptureSource, on: bool) {
-        let publication = match source {
-            CaptureSource::Camera => self.camera.as_mut(),
-            CaptureSource::ScreenShare => self.screen.as_mut(),
-            CaptureSource::Microphone => self.microphone.as_mut(),
-        };
-        if let Some(publication) = publication {
-            publication.on = on;
-            publication.pending = false;
+    /// Move a published source between `Live` and `Muted` without giving up
+    /// the handle. Only valid when one is already published; a caller that
+    /// wants a handle must use [`Self::set`].
+    fn set_on(&mut self, source: CaptureSource, on: bool) {
+        if let Some(publication) = self.slot_mut(source) {
+            publication.state = if on { PubState::Live } else { PubState::Muted };
         }
     }
 
@@ -714,35 +725,21 @@ impl Actor {
             }
             Command::SetMicrophone(enabled, reply) => {
                 let result = self
-                    .set_publication(
-                        CaptureSource::Microphone,
-                        enabled,
-                        PublishOptions::microphone(),
-                    )
+                    .set_publication(CaptureSource::Microphone, enabled)
                     .await;
                 self.after(&result);
                 let _ = reply.send(result);
                 true
             }
             Command::SetCamera(enabled, reply) => {
-                let result = self
-                    .set_publication(
-                        CaptureSource::Camera,
-                        enabled,
-                        video_options(cfg!(feature = "matrixrtc"), PublishOptions::camera),
-                    )
-                    .await;
+                let result = self.set_publication(CaptureSource::Camera, enabled).await;
                 self.after(&result);
                 let _ = reply.send(result);
                 true
             }
             Command::SetScreenShare(enabled, reply) => {
                 let result = self
-                    .set_publication(
-                        CaptureSource::ScreenShare,
-                        enabled,
-                        video_options(cfg!(feature = "matrixrtc"), PublishOptions::screen_share),
-                    )
+                    .set_publication(CaptureSource::ScreenShare, enabled)
                     .await;
                 self.after(&result);
                 let _ = reply.send(result);
@@ -868,22 +865,10 @@ impl Actor {
         // unmutes on the first captured frame, and the camera does the same
         // unless this is a voice-only intent. A failed publish is noted but
         // must not fail the join; the user can toggle from the call screen.
-        let microphone = self
-            .set_publication(
-                CaptureSource::Microphone,
-                true,
-                PublishOptions::microphone(),
-            )
-            .await;
+        let microphone = self.set_publication(CaptureSource::Microphone, true).await;
         self.after(&microphone);
         if !intent.is_voice_only() {
-            let camera = self
-                .set_publication(
-                    CaptureSource::Camera,
-                    true,
-                    video_options(cfg!(feature = "matrixrtc"), PublishOptions::camera),
-                )
-                .await;
+            let camera = self.set_publication(CaptureSource::Camera, true).await;
             self.after(&camera);
         }
         Ok(())
@@ -930,7 +915,6 @@ impl Actor {
         &mut self,
         source: CaptureSource,
         enabled: bool,
-        options: PublishOptions,
     ) -> Result<(), CallError> {
         let Some(backend) = self.backend.as_ref() else {
             return Err(CallError::NotJoined);
@@ -947,7 +931,7 @@ impl Actor {
             (Some(_), true) if self.publications.is_pending(source) => Ok(()),
             (Some(handle), true) => {
                 backend.mute(&handle, false)?;
-                self.publications.mark(source, true);
+                self.publications.set_on(source, true);
                 Ok(())
             }
             // A share is retracted rather than muted: a muted share leaves peers
@@ -962,7 +946,7 @@ impl Actor {
             // fresh publish would show peers a device that briefly disappeared.
             (Some(handle), false) => {
                 backend.mute(&handle, true)?;
-                self.publications.mark(source, false);
+                self.publications.set_on(source, false);
                 Ok(())
             }
             (None, true) => {
@@ -970,6 +954,15 @@ impl Actor {
                 // open a hot-mic window in which remote peers hear or see whatever
                 // was already in the capture buffer — for a camera, the last thing
                 // the user framed before switching it off.
+                let options = match source {
+                    CaptureSource::Microphone => PublishOptions::microphone(),
+                    CaptureSource::Camera => {
+                        video_options(cfg!(feature = "matrixrtc"), PublishOptions::camera)
+                    }
+                    CaptureSource::ScreenShare => {
+                        video_options(cfg!(feature = "matrixrtc"), PublishOptions::screen_share)
+                    }
+                };
                 let handle = backend.publish(options.muted()).await?;
                 // Still off: the actor unmutes on the tick after the host's first
                 // captured frame, not here. Waiting here would block the command
@@ -1006,7 +999,7 @@ impl Actor {
                 continue;
             };
             match backend.mute(&handle, false) {
-                Ok(()) => self.publications.mark(source, true),
+                Ok(()) => self.publications.set_on(source, true),
                 Err(error) => self.note(error.diagnostic()),
             }
         }
