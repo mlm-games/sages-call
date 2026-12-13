@@ -475,6 +475,21 @@ async fn voice_dm_intents_start_and_join() {
         state.connection == ConnectionState::Connected
     })
     .await;
+    // Joining is hot for the microphone and cold for the camera: pushed frames
+    // unmute the mic, but no camera publication exists to unmute.
+    call.handle()
+        .push_microphone_frame(PcmFrame::new(vec![0; 480], 48_000, 1));
+    call.handle()
+        .push_camera_frame(sages_call::fake::colour_bar_frame(320, 180, 0, 1));
+    let state = call
+        .eventually("the microphone to unmute on its first frame", |state| {
+            state.local.microphone_enabled
+        })
+        .await;
+    assert!(
+        !state.local.camera_enabled,
+        "a voice DM call must not publish the camera"
+    );
     call.handle().leave().await.expect("leave");
 
     call.handle()

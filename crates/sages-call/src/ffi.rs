@@ -863,11 +863,7 @@ impl FfiCall {
             .map_err(FfiCallError::from)
     }
 
-    pub async fn send_reaction(
-        &self,
-        emoji: String,
-        name: String,
-    ) -> Result<(), FfiCallError> {
+    pub async fn send_reaction(&self, emoji: String, name: String) -> Result<(), FfiCallError> {
         self.inner
             .send_reaction(&emoji, &name)
             .await

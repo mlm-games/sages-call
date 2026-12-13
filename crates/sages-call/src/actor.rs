@@ -395,6 +395,7 @@ pub fn spawn(rt: tokio::runtime::Handle, sink: Arc<dyn AudioSink>) -> CallHandle
 struct Publication {
     handle: Arc<dyn matrix_rtc_media::LocalTrackHandle>,
     on: bool,
+    pending: bool,
 }
 
 #[derive(Default)]
@@ -435,9 +436,11 @@ impl Publications {
         self.get(source).is_some_and(|p| p.on)
     }
 
-    /// Published and still waiting for its first captured frame.
+    /// Published muted and still waiting for its first captured frame. A
+    /// publication the user muted is off but not pending: the tick must not
+    /// unmute it just because the host is still pushing frames.
     fn is_pending(&self, source: CaptureSource) -> bool {
-        self.get(source).is_some_and(|p| !p.on)
+        self.get(source).is_some_and(|p| p.pending)
     }
 
     fn get(&self, source: CaptureSource) -> Option<&Publication> {
@@ -454,7 +457,11 @@ impl Publications {
         handle: Arc<dyn matrix_rtc_media::LocalTrackHandle>,
         on: bool,
     ) {
-        let slot = Publication { handle, on };
+        let slot = Publication {
+            handle,
+            on,
+            pending: !on,
+        };
         match source {
             CaptureSource::Camera => self.camera = Some(slot),
             CaptureSource::ScreenShare => self.screen = Some(slot),
@@ -472,6 +479,7 @@ impl Publications {
         };
         if let Some(publication) = publication {
             publication.on = on;
+            publication.pending = false;
         }
     }
 
@@ -820,12 +828,8 @@ impl Actor {
         }
         self.diagnostics.clear();
         self.set_connection(match intent {
-            CallIntent::StartCall | CallIntent::StartCallVoiceDm => {
-                ConnectionState::OpeningSlot
-            }
-            CallIntent::JoinExisting | CallIntent::JoinExistingVoiceDm => {
-                ConnectionState::Joining
-            }
+            CallIntent::StartCall | CallIntent::StartCallVoiceDm => ConnectionState::OpeningSlot,
+            CallIntent::JoinExisting | CallIntent::JoinExistingVoiceDm => ConnectionState::Joining,
         });
         // `set_connection` republishes the state it found, so a previous
         // attempt's failure would ride along under this one's banner.
@@ -860,6 +864,28 @@ impl Actor {
         self.backend = Some(backend);
         self.set_connection(ConnectionState::Connected);
         self.refresh();
+        // Join hot, like Element Call: the microphone publishes muted now and
+        // unmutes on the first captured frame, and the camera does the same
+        // unless this is a voice-only intent. A failed publish is noted but
+        // must not fail the join; the user can toggle from the call screen.
+        let microphone = self
+            .set_publication(
+                CaptureSource::Microphone,
+                true,
+                PublishOptions::microphone(),
+            )
+            .await;
+        self.after(&microphone);
+        if !intent.is_voice_only() {
+            let camera = self
+                .set_publication(
+                    CaptureSource::Camera,
+                    true,
+                    video_options(cfg!(feature = "matrixrtc"), PublishOptions::camera),
+                )
+                .await;
+            self.after(&camera);
+        }
         Ok(())
     }
 
@@ -915,6 +941,10 @@ impl Actor {
             // harmless but pointless, and this is the path a redundant UI event
             // takes.
             (Some(_), true) if self.publications.is_on(source) => Ok(()),
+            // Already published and waiting for its first frame: unmuting here
+            // would open the hot-mic window the pending state exists to prevent.
+            // The tick unmutes once capture arrives.
+            (Some(_), true) if self.publications.is_pending(source) => Ok(()),
             (Some(handle), true) => {
                 backend.mute(&handle, false)?;
                 self.publications.mark(source, true);
