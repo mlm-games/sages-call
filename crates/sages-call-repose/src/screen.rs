@@ -11,6 +11,7 @@
 //!   engine how big a tile is leaves it guessing, which means full-resolution
 //!   video into a 180-pixel thumbnail.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -124,6 +125,23 @@ pub fn room_call_screen(handle: CallHandle, presentation: CallPresentation<'_>) 
     call_screen_presented(handle, true, presentation)
 }
 
+thread_local! {
+    static ACTIVE_CALL_UI: RefCell<Option<Signal<CallUi>>> = const { RefCell::new(None) };
+}
+
+pub fn minimize_active_call() -> bool {
+    let Some(ui) = ACTIVE_CALL_UI.with(|cell| cell.borrow().clone()) else {
+        return false;
+    };
+    if !ui.get().minimized {
+        ui.set(CallUi {
+            minimized: true,
+            ..ui.get()
+        });
+    }
+    true
+}
+
 pub fn connecting_call_screen(title: String, cancel: impl Fn() + 'static) -> View {
     shell(vec![
         Center(
@@ -196,6 +214,7 @@ fn call_screen_presented(
     });
     let state = handle.state();
     let ui = (*remember_with_key("call:ui", || signal(CallUi::default()))).clone();
+    ACTIVE_CALL_UI.with(|cell| *cell.borrow_mut() = Some(ui.clone()));
     if ui.get().minimized {
         return minimized_bar(
             &handle,
