@@ -133,12 +133,13 @@ pub fn minimize_active_call() -> bool {
     let Some(ui) = ACTIVE_CALL_UI.with(|cell| cell.borrow().clone()) else {
         return false;
     };
-    if !ui.get().minimized {
-        ui.set(CallUi {
-            minimized: true,
-            ..ui.get()
-        });
+    if ui.get().minimized {
+        return false;
     }
+    ui.set(CallUi {
+        minimized: true,
+        ..ui.get()
+    });
     true
 }
 
