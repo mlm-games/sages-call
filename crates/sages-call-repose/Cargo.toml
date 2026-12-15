@@ -28,7 +28,7 @@ repose-material = "0.39.0"
 # repose-platform = { path = "../../../repose/crates/repose-platform", version = "0.36.0" }
 # repose-material = { path = "../../../repose/crates/repose-material", version = "0.36.0" }
 
-wgpu = "30"
+wgpu = "31"
 bytemuck = { version = "1", features = ["derive"] }
 cpal = "0.18"
 qrcode = "0.14"
