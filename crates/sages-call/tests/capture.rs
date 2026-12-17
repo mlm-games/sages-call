@@ -262,7 +262,10 @@ fn resampling_is_continuous_across_chunks() {
 
 #[test]
 fn rate_and_layout_changes_take_effect_within_a_mix() {
-    let sink = Arc::new(Recorder::new(SinkFormat::DEFAULT));
+    let sink = Arc::new(Recorder::new(SinkFormat {
+        sample_rate: 48_000,
+        channels: 2,
+    }));
     let mut mixer = AudioMixer::new(sink.clone());
     mixer.push("a", &pcm(vec![1_000; 240], 24_000, 1));
     mixer.push("a", &pcm(vec![30_000, 32_000, -30_000, -32_000], 48_000, 2));
