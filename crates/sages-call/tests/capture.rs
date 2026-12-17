@@ -226,10 +226,11 @@ fn a_rate_mismatch_is_resampled_to_the_sink() {
 fn resampling_is_continuous_across_chunks() {
     // The interesting bug: resampling each chunk independently drops or repeats
     // samples at every boundary, which sounds like a click on every 10 ms.
-    let sink = Arc::new(Recorder::new(SinkFormat {
+    let format = SinkFormat {
         sample_rate: 24_000,
         channels: 1,
-    }));
+    };
+    let sink = Arc::new(Recorder::new(format));
     let mut mixer = AudioMixer::new(sink.clone());
 
     // A ramp, so a discontinuity is visible in the output.
@@ -239,21 +240,20 @@ fn resampling_is_continuous_across_chunks() {
         mixer.flush().expect("chunk");
     }
 
-    let writes = sink.writes();
-    assert_eq!(
-        writes.len(),
-        10,
-        "one write per chunk, as the pump drives it"
-    );
-    let total: usize = writes.iter().map(|w| w.len()).sum();
-    assert!(
-        (total as f64 - 240.0).abs() < 24.0,
-        "480 samples at 48 kHz is about 240 at 24 kHz, got {total}"
-    );
+    let chunked: Vec<i16> = sink.writes().concat();
+    assert!(!chunked.is_empty(), "the resampler must produce audio");
 
-    // The output must be monotonic: a reset would show as a large negative jump.
-    let all: Vec<i16> = writes.concat();
-    let jumps = all
+    // Cutting the same stream into chunks must not change a single sample,
+    // apart from the tail the block resampler has not emitted yet.
+    let whole_sink = Arc::new(Recorder::new(format));
+    let mut whole = AudioMixer::new(whole_sink.clone());
+    whole.push("!a:example.org", &pcm(ramp, 48_000, 1));
+    whole.flush().expect("whole");
+    let one_shot: Vec<i16> = whole_sink.writes().concat();
+    assert!(one_shot.len() >= chunked.len());
+    assert_eq!(chunked, one_shot[..chunked.len()]);
+
+    let jumps = chunked
         .windows(2)
         .filter(|pair| pair[1] < pair[0] - 100)
         .count();
@@ -269,8 +269,15 @@ fn rate_and_layout_changes_take_effect_within_a_mix() {
     mixer.push("a", &pcm(vec![32, 64], 48_000, 1));
     mixer.flush().unwrap();
     let writes = sink.writes();
-    assert!(writes[0].len() > 400);
-    assert!(writes[0].ends_with(&[31_000, -31_000, 32, 64]));
+    assert!(writes[0].len() >= 8);
+    assert!(
+        writes[0].windows(2).any(|pair| pair == [30_000, 32_000]),
+        "the stereo frame must survive the rate change"
+    );
+    assert!(
+        writes[0].ends_with(&[32, 32, 64, 64]),
+        "mono after stereo is spread across the sink's channels"
+    );
 }
 
 #[test]

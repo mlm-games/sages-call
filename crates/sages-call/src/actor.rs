@@ -639,6 +639,9 @@ impl Actor {
             self.drain_status().await;
             self.check_tiles_changed();
             self.reap_writes();
+            // One mix per tick combines every speaker; flushing per received
+            // frame would write each member separately and lose the sum.
+            let _ = self.mixer.lock().await.flush();
             ticker.tick().await;
             if self.state_dirty() {
                 self.refresh();
@@ -1477,11 +1480,9 @@ async fn pump_audio(
     };
     while let Some(frame) = frames.next().await {
         let converted = crate::media::from_audio_frame(frame);
-        let mut guard = mixer.lock().await;
-        guard.push(&member_id, &converted);
-        // A failed write means the sink has no device. Keep consuming anyway, so
-        // the transport does not stall on our account.
-        let _ = guard.flush();
+        // The actor's tick mixes and writes; pushing here only queues, so a
+        // slow sink never stalls this transport task.
+        mixer.lock().await.push(&member_id, &converted);
     }
     mixer.lock().await.forget(&member_id);
 }
