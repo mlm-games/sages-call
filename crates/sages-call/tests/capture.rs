@@ -261,6 +261,19 @@ fn resampling_is_continuous_across_chunks() {
 }
 
 #[test]
+fn rate_and_layout_changes_take_effect_within_a_mix() {
+    let sink = Arc::new(Recorder::new(SinkFormat::DEFAULT));
+    let mut mixer = AudioMixer::new(sink.clone());
+    mixer.push("a", &pcm(vec![1_000; 240], 24_000, 1));
+    mixer.push("a", &pcm(vec![30_000, 32_000, -30_000, -32_000], 48_000, 2));
+    mixer.push("a", &pcm(vec![32, 64], 48_000, 1));
+    mixer.flush().unwrap();
+    let writes = sink.writes();
+    assert!(writes[0].len() > 400);
+    assert!(writes[0].ends_with(&[31_000, -31_000, 32, 64]));
+}
+
+#[test]
 fn forgetting_a_member_drops_their_buffered_audio_and_state() {
     // Otherwise a caller who leaves keeps contributing a tail of their last
     // words, and both tables grow for the life of the process.

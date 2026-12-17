@@ -4,7 +4,7 @@
 //! names, which needs no extra native dependency. Both fall back to a single
 //! "Default" entry when the host exposes nothing (headless CI, WASM).
 
-use cpal::traits::{DeviceTrait, HostTrait};
+use miniter_audio::playback::{AudioDevice, input_devices, output_devices};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DeviceKind {
@@ -30,46 +30,25 @@ impl MediaDevice {
     }
 }
 
-pub fn microphones() -> Vec<MediaDevice> {
-    let host = cpal::default_host();
-    let mut devices: Vec<MediaDevice> = host
-        .input_devices()
-        .into_iter()
-        .flatten()
-        .filter_map(|device| {
-            let name = device.description().ok()?.name().to_owned();
-            Some(MediaDevice {
-                id: name.clone(),
-                name,
-                kind: DeviceKind::Microphone,
-            })
-        })
-        .collect();
-    if devices.is_empty() {
-        devices.push(MediaDevice::default(DeviceKind::Microphone));
+fn media_devices(kind: DeviceKind, list: Vec<AudioDevice>) -> Vec<MediaDevice> {
+    if list.is_empty() {
+        return vec![MediaDevice::default(kind)];
     }
-    devices
+    list.into_iter()
+        .map(|device| MediaDevice {
+            id: device.id,
+            name: device.name,
+            kind: kind.clone(),
+        })
+        .collect()
+}
+
+pub fn microphones() -> Vec<MediaDevice> {
+    media_devices(DeviceKind::Microphone, input_devices().unwrap_or_default())
 }
 
 pub fn speakers() -> Vec<MediaDevice> {
-    let host = cpal::default_host();
-    let mut devices: Vec<MediaDevice> = host
-        .output_devices()
-        .into_iter()
-        .flatten()
-        .filter_map(|device| {
-            let name = device.description().ok()?.name().to_owned();
-            Some(MediaDevice {
-                id: name.clone(),
-                name,
-                kind: DeviceKind::Speaker,
-            })
-        })
-        .collect();
-    if devices.is_empty() {
-        devices.push(MediaDevice::default(DeviceKind::Speaker));
-    }
-    devices
+    media_devices(DeviceKind::Speaker, output_devices().unwrap_or_default())
 }
 
 pub fn cameras() -> Vec<MediaDevice> {

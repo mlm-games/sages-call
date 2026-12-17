@@ -30,7 +30,7 @@ repose-material = "0.39.0"
 
 wgpu = "31"
 bytemuck = { version = "1", features = ["derive"] }
-cpal = "0.18"
+miniter-audio = { git = "https://github.com/mlm-games/Miniter", rev = "3bfa73ebfa46586a45e73e890cb37f43c60e58cb", default-features = false, features = ["output"] }
 qrcode = "0.14"
 
 [target.'cfg(target_os = "android")'.dependencies]
