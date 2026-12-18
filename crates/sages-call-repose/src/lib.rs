@@ -27,6 +27,11 @@ pub use video_tile::{
     render_hint,
 };
 
+/// Fit a video rect inside a tile rect. See [`video_tile::fit_rect`].
+pub fn fit(video: repose_core::Rect, tile: repose_core::Rect, fill: bool) -> repose_core::Rect {
+    video_tile::fit_rect(video, tile, fill)
+}
+
 use sages_call::{CallHandle, TileKind};
 
 /// A call screen over a handle.
