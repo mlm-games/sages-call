@@ -395,15 +395,17 @@ mod tests {
     }
 
     #[test]
-    fn forget_restores_default_gain() {
+    fn forget_keeps_per_member_overrides() {
         let sink = Arc::new(CapturingSink::default());
         let mut mixer = AudioMixer::new(sink.clone());
         mixer.set_gain("bob", 0.25);
         mixer.set_muted("bob", true);
         mixer.forget("bob");
-        assert_eq!(mixer.gain("bob"), 1.0);
+        assert_eq!(mixer.gain("bob"), 0.0, "mute survives a stream restart");
         mixer.push("bob", &pcm(&[400]));
         mixer.flush().unwrap();
-        assert_eq!(*sink.written.lock().unwrap(), vec![400]);
+        assert_eq!(*sink.written.lock().unwrap(), vec![0]);
+        mixer.set_muted("bob", false);
+        assert_eq!(mixer.gain("bob"), 0.25);
     }
 }
