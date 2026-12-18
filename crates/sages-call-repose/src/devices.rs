@@ -23,7 +23,8 @@ pub struct MediaDevice {
 impl MediaDevice {
     pub fn default(kind: DeviceKind) -> Self {
         Self {
-            id: "default".to_owned(),
+            // The same empty id the audio sink uses for the system default.
+            id: String::new(),
             name: "Default".to_owned(),
             kind,
         }
@@ -31,16 +32,13 @@ impl MediaDevice {
 }
 
 fn media_devices(kind: DeviceKind, list: Vec<AudioDevice>) -> Vec<MediaDevice> {
-    if list.is_empty() {
-        return vec![MediaDevice::default(kind)];
-    }
-    list.into_iter()
-        .map(|device| MediaDevice {
-            id: device.id,
-            name: device.name,
-            kind: kind.clone(),
-        })
-        .collect()
+    let mut devices = vec![MediaDevice::default(kind.clone())];
+    devices.extend(list.into_iter().map(|device| MediaDevice {
+        id: device.id,
+        name: device.name,
+        kind: kind.clone(),
+    }));
+    devices
 }
 
 pub fn microphones() -> Vec<MediaDevice> {
