@@ -171,19 +171,13 @@ pub(super) fn devices_sheet(controls: Option<AudioOutputControls>) -> View {
         return Text("Call audio follows your system’s current output.")
             .color(colour::text_secondary());
     };
-    let list = controls.list.clone();
-    let devices =
-        (*repose_core::runtime::remember_with_key("call:devices:list", move || signal(list())))
-            .clone();
-    let error =
-        (*repose_core::runtime::remember_with_key("call:devices:error", || signal(None::<String>)))
-            .clone();
+    let devices = (controls.list)();
+    // Re-remembered whenever the sheet reopens, so an old error is not shown.
+    let error = (*repose_core::runtime::remember(|| signal(None::<String>))).clone();
     let mut rows: Vec<_> = devices
-        .get()
         .into_iter()
         .map(|device| {
             let controls = controls.clone();
-            let devices = devices.clone();
             let error = error.clone();
             action_row(
                 icons::VOLUME,
@@ -192,7 +186,6 @@ pub(super) fn devices_sheet(controls: Option<AudioOutputControls>) -> View {
                 device.selected.then_some(icons::CHECK),
                 move || {
                     error.set((controls.select)(device.id.clone()).err());
-                    devices.set((controls.list)());
                 },
             )
         })
