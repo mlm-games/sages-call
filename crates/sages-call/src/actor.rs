@@ -851,10 +851,16 @@ impl Actor {
                 reply,
             } => {
                 self.mixer.lock().await.set_muted(&member_id, muted);
+                let user_id = self
+                    .state
+                    .borrow()
+                    .member(&member_id)
+                    .map(|member| member.user_id.clone())
+                    .unwrap_or_else(|| member_id.clone());
                 if muted {
-                    self.playback_muted.insert(member_id, muted);
+                    self.playback_muted.insert(user_id, muted);
                 } else {
-                    self.playback_muted.remove(&member_id);
+                    self.playback_muted.remove(&user_id);
                 }
                 self.after(&Ok::<(), CallError>(()));
                 let _ = reply.send(Ok(()));
@@ -867,10 +873,16 @@ impl Actor {
             } => {
                 let volume = volume.clamp(0.0, 1.0);
                 self.mixer.lock().await.set_gain(&member_id, volume);
+                let user_id = self
+                    .state
+                    .borrow()
+                    .member(&member_id)
+                    .map(|member| member.user_id.clone())
+                    .unwrap_or_else(|| member_id.clone());
                 if volume >= 1.0 {
-                    self.playback_volumes.remove(&member_id);
+                    self.playback_volumes.remove(&user_id);
                 } else {
-                    self.playback_volumes.insert(member_id, volume);
+                    self.playback_volumes.insert(user_id, volume);
                 }
                 self.after(&Ok::<(), CallError>(()));
                 let _ = reply.send(Ok(()));
@@ -1269,12 +1281,28 @@ impl Actor {
             .iter()
             .map(|(id, (emoji, _))| (id.clone(), emoji.clone()))
             .collect();
-        self.playback_muted
-            .retain(|id, _| state.member(id).is_some());
-        self.playback_volumes
-            .retain(|id, _| state.member(id).is_some());
-        state.playback_muted = self.playback_muted.clone();
-        state.playback_volumes = self.playback_volumes.clone();
+        state.playback_muted = self
+            .playback_muted
+            .iter()
+            .filter_map(|(user_id, muted)| {
+                let member = state
+                    .members
+                    .iter()
+                    .find(|member| &member.user_id == user_id)?;
+                Some((member.member_id.clone(), *muted))
+            })
+            .collect();
+        state.playback_volumes = self
+            .playback_volumes
+            .iter()
+            .filter_map(|(user_id, volume)| {
+                let member = state
+                    .members
+                    .iter()
+                    .find(|member| &member.user_id == user_id)?;
+                Some((member.member_id.clone(), *volume))
+            })
+            .collect();
 
         self.reconcile_pumps(&state);
         self.note_stale_tiles(&mut state);

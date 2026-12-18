@@ -359,6 +359,13 @@ pub(super) fn tile_menu_sheet(
     );
     let volume_handle = handle.clone();
     let volume_member = member_id.to_owned();
+    let volume_draft = (*repose_core::runtime::remember_with_key(
+        format!("call:volume-draft:{member_id}"),
+        || signal(volume),
+    ))
+    .clone();
+    let volume_pending = std::sync::Arc::new(std::sync::Mutex::new(None::<f32>));
+    let volume_in_flight = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let volume_row = Row(Modifier::new()
         .fill_max_width()
         .min_height(Dp(56.0))
@@ -371,15 +378,37 @@ pub(super) fn tile_menu_sheet(
             .color(colour::text_primary()),
         Text("Volume").size(Sp(15.0)).color(colour::text_primary()),
         Slider(
-            volume,
+            volume_draft.get(),
             (0.0, 1.0),
             Some(0.05),
             move |value| {
+                volume_draft.set(value);
+                *volume_pending.lock().expect("volume") = Some(value);
+                if volume_in_flight.swap(true, std::sync::atomic::Ordering::AcqRel) {
+                    return;
+                }
                 let handle = volume_handle.clone();
                 let member_id = volume_member.clone();
+                let pending = volume_pending.clone();
+                let in_flight = volume_in_flight.clone();
                 spawn_detached(async move {
-                    if let Err(error) = handle.set_member_playback_volume(&member_id, value).await {
-                        tracing::warn!("could not change playback volume: {error}");
+                    loop {
+                        let next = pending.lock().expect("volume").take();
+                        let Some(value) = next else {
+                            in_flight.store(false, std::sync::atomic::Ordering::Release);
+                            if pending.lock().expect("volume").is_some()
+                                && !in_flight
+                                    .swap(true, std::sync::atomic::Ordering::AcqRel)
+                            {
+                                continue;
+                            }
+                            break;
+                        };
+                        if let Err(error) =
+                            handle.set_member_playback_volume(&member_id, value).await
+                        {
+                            tracing::warn!("could not change playback volume: {error}");
+                        }
                     }
                 });
             },
