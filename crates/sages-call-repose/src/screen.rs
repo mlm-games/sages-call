@@ -143,6 +143,17 @@ pub fn minimize_active_call() -> bool {
     true
 }
 
+/// Clear the per-call UI state so the next call starts fresh, not minimized
+/// with a stale sheet or pinned tile.
+pub fn reset_active_call_ui() {
+    ACTIVE_CALL_UI.with(|cell| {
+        if let Some(ui) = cell.borrow().as_ref() {
+            ui.set(CallUi::default());
+        }
+        *cell.borrow_mut() = None;
+    });
+}
+
 pub fn connecting_call_screen(title: String, cancel: impl Fn() + 'static) -> View {
     shell(vec![
         Center(
