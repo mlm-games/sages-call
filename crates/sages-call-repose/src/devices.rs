@@ -56,7 +56,10 @@ pub fn cameras() -> Vec<MediaDevice> {
     if let Ok(entries) = std::fs::read_dir("/dev") {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if !name.starts_with("video") || !name[5..].chars().all(|c| c.is_ascii_digit()) {
+            if !name.starts_with("video")
+                || name.len() == 5
+                || !name[5..].chars().all(|c| c.is_ascii_digit())
+            {
                 continue;
             }
             let label = std::fs::read_to_string(format!("/sys/class/video4linux/{name}/name"))
@@ -69,7 +72,13 @@ pub fn cameras() -> Vec<MediaDevice> {
             });
         }
     }
-    devices.sort_by(|a, b| a.id.cmp(&b.id));
+    devices.sort_by_key(|device| {
+        device
+            .id
+            .trim_start_matches("/dev/video")
+            .parse::<u32>()
+            .unwrap_or(u32::MAX)
+    });
     if devices.is_empty() {
         devices.push(MediaDevice::default(DeviceKind::Camera));
     }

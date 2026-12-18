@@ -96,6 +96,7 @@ impl Report {
 struct Shared {
     planes: Option<Planes>,
     pipeline: Option<wgpu::RenderPipeline>,
+    pipeline_target: Option<(wgpu::TextureFormat, u32)>,
     layout: Option<wgpu::BindGroupLayout>,
     sampler: Option<wgpu::Sampler>,
     last_generation: u64,
@@ -191,7 +192,8 @@ impl WgpuCallback for VideoTileCallback {
                 ..Default::default()
             }));
         }
-        if shared.pipeline.is_none() {
+        let target = (screen.target_format, screen.sample_count);
+        if shared.pipeline.is_none() || shared.pipeline_target != Some(target) {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("sages-call.tile.shader"),
                 source: wgpu::ShaderSource::Wgsl(SHADER.into()),
@@ -257,6 +259,7 @@ impl WgpuCallback for VideoTileCallback {
                     cache: None,
                 },
             ));
+            shared.pipeline_target = Some(target);
         }
 
         // Upload only on a new generation, and only when the resolution changed.

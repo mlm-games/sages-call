@@ -381,7 +381,7 @@ pub fn frame_to_rgba(frame: &VideoFrame) -> Result<Vec<u8>, crate::frame::FrameE
         for out_x in 0..out_w {
             let (x, y) = match frame.rotation {
                 Rotation::Deg0 => (out_x, out_y),
-                Rotation::Deg90 => (out_y, out_h.saturating_sub(1).saturating_sub(out_x)),
+                Rotation::Deg90 => (out_y, height.saturating_sub(1).saturating_sub(out_x)),
                 Rotation::Deg180 => (
                     out_w.saturating_sub(1).saturating_sub(out_x),
                     out_h.saturating_sub(1).saturating_sub(out_y),
@@ -391,7 +391,7 @@ pub fn frame_to_rgba(frame: &VideoFrame) -> Result<Vec<u8>, crate::frame::FrameE
 
             let luma = sample(
                 y_plane,
-                frame.width as usize,
+                y_plane.stride as usize,
                 x.min(width - 1),
                 y.min(height - 1),
             );
@@ -399,20 +399,20 @@ pub fn frame_to_rgba(frame: &VideoFrame) -> Result<Vec<u8>, crate::frame::FrameE
                 PixelFormat::I420 => (
                     sample(
                         uv_planes[0],
-                        chroma_w,
+                        uv_planes[0].stride as usize,
                         (x / 2).min(chroma_w - 1),
                         (y / 2).min(chroma_h - 1),
                     ),
                     sample(
                         uv_planes[1],
-                        chroma_w,
+                        uv_planes[1].stride as usize,
                         (x / 2).min(chroma_w - 1),
                         (y / 2).min(chroma_h - 1),
                     ),
                 ),
                 PixelFormat::Nv12 => {
                     let plane = uv_planes[0];
-                    let stride = chroma_w * 2;
+                    let stride = plane.stride as usize;
                     let base = (y / 2).min(chroma_h - 1) * stride + (x / 2).min(chroma_w - 1) * 2;
                     (
                         plane.data.get(base).copied().unwrap_or(0),

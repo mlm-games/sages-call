@@ -4,7 +4,7 @@ use qrcode::{Color as QrColor, QrCode};
 use repose_core::prelude::*;
 use repose_core::{Color, Modifier, View};
 use repose_ui::Box as UiBox;
-use repose_ui::{Grid, ViewExt};
+use repose_ui::{Grid, TextStyle as _, ViewExt};
 
 pub fn matrix(url: &str) -> Option<(usize, Vec<bool>)> {
     let code = QrCode::new(url).ok()?;
@@ -19,9 +19,13 @@ pub fn matrix(url: &str) -> Option<(usize, Vec<bool>)> {
 
 pub fn invite_qr(url: &str, module: Dp) -> View {
     let Some((width, modules)) = matrix(url) else {
-        return repose_core::View::new(0, repose_core::ViewKind::Box);
+        return UiBox(Modifier::new().size(module * 8.0, module * 8.0)).child(
+            repose_ui::Text("QR code unavailable")
+                .size(repose_core::Sp(12.0))
+                .color(Color::from_rgba(0x80, 0x80, 0x80, 0xFF)),
+        );
     };
-    let quiet = 2usize;
+    let quiet = 4usize;
     let side = width + quiet * 2;
     let cells: Vec<View> = (0..side * side)
         .map(|index| {

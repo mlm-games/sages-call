@@ -27,11 +27,6 @@ pub use video_tile::{
     render_hint,
 };
 
-/// Fit a video rect inside a tile rect. See [`video_tile::fit_rect`].
-pub fn fit(video: repose_core::Rect, tile: repose_core::Rect, fill: bool) -> repose_core::Rect {
-    video_tile::fit_rect(video, tile, fill)
-}
-
 use sages_call::{CallHandle, TileKind};
 
 /// A call screen over a handle.
@@ -46,7 +41,7 @@ pub fn run_desktop(handle: CallHandle) -> anyhow::Result<()> {
 
     let mut config = AppConfig::default();
     config.window_title = "Sages call".to_owned();
-    config.enable_inspector = true;
+    config.enable_inspector = cfg!(debug_assertions);
     run_desktop_app_with_config(
         move |_scheduler: &mut Scheduler, _context: &RenderContext| call_screen(handle.clone()),
         config,

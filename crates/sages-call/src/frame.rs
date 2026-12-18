@@ -138,7 +138,7 @@ impl VideoFrame {
         // checked against the format.
         let planes_needed: [(usize, u32, u32); 3] = match self.format {
             PixelFormat::I420 => [(0, self.width, self.height), (1, cw, ch), (2, cw, ch)],
-            PixelFormat::Nv12 => [(0, self.width, self.height), (1, cw, ch), (2, 0, 0)],
+            PixelFormat::Nv12 => [(0, self.width, self.height), (1, cw * 2, ch), (2, 0, 0)],
         };
         for (index, (_, w, h)) in planes_needed.iter().enumerate() {
             let Some(plane) = self.planes.get(index) else {

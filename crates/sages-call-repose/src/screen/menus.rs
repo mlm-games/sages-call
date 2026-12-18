@@ -172,8 +172,12 @@ pub(super) fn devices_sheet(controls: Option<AudioOutputControls>) -> View {
             .color(colour::text_secondary());
     };
     let list = controls.list.clone();
-    let devices = (*remember(move || signal(list()))).clone();
-    let error = (*remember(|| signal(None::<String>))).clone();
+    let devices =
+        (*repose_core::runtime::remember_with_key("call:devices:list", move || signal(list())))
+            .clone();
+    let error =
+        (*repose_core::runtime::remember_with_key("call:devices:error", || signal(None::<String>)))
+            .clone();
     let mut rows: Vec<_> = devices
         .get()
         .into_iter()
@@ -342,7 +346,11 @@ pub(super) fn tile_menu_sheet(
     let mute_member = member_id.clone();
     let mute_row = action_row(
         if muted { icons::MIC_OFF } else { icons::VOLUME },
-        "Mute for me",
+        if muted {
+            "Unmute for me"
+        } else {
+            "Mute for me"
+        },
         "",
         muted.then_some(icons::CHECK),
         move || {
@@ -377,7 +385,9 @@ pub(super) fn tile_menu_sheet(
                 let handle = volume_handle.clone();
                 let member_id = volume_member.clone();
                 spawn_detached(async move {
-                    let _ = handle.set_member_playback_volume(&member_id, value).await;
+                    if let Err(error) = handle.set_member_playback_volume(&member_id, value).await {
+                        tracing::warn!("could not change playback volume: {error}");
+                    }
                 });
             },
             SliderConfig {

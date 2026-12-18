@@ -60,15 +60,13 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         default: {}
     }
 
-    // Limited range: bring the 16..235 window down to 0..1 first, or the image
-    // arrives washed out with crushed blacks.
-    let Y_SCALE: f32 = 255.0 / 219.0;
-    let C_SCALE: f32 = 255.0 / 224.0;
+    // Limited range: Y is 16..235 and U/V are 16..240, so offsets are applied
+    // in the 0..1 sampled domain before the BT.709 matrix below.
     let C_OFFSET: f32 = 128.0 / 255.0;
 
-    let y = (textureSampleLevel(tex_y, samp, uv, 0.0).r - 16.0 / 255.0) * Y_SCALE;
-    let u = (textureSampleLevel(tex_u, samp, uv, 0.0).r - C_OFFSET) * C_SCALE;
-    let v = (textureSampleLevel(tex_v, samp, uv, 0.0).r - C_OFFSET) * C_SCALE;
+    let y = textureSampleLevel(tex_y, samp, uv, 0.0).r - 16.0 / 255.0;
+    let u = textureSampleLevel(tex_u, samp, uv, 0.0).r - C_OFFSET;
+    let v = textureSampleLevel(tex_v, samp, uv, 0.0).r - C_OFFSET;
 
     let rgb = vec3<f32>(
         1.1644 * y + 1.7927 * v,

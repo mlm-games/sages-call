@@ -100,10 +100,10 @@ impl CallBackend for Livekit {
         if self.is_joined() {
             return Err(CallError::AlreadyJoined);
         }
-        let Some(target) = self.target.take() else {
+        let Some(target) = self.target.as_ref() else {
             return Err(CallError::Internal("call target already consumed".into()));
         };
-        let room = target.room;
+        let room = target.room.clone();
 
         let mut options = matrix_rtc_call_sdk::LiveKitCallOptions::default();
         if let Some(slot) = request.slot_id.as_deref() {

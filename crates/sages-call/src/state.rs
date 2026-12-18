@@ -342,7 +342,7 @@ impl Diagnostic {
 /// What a host must be able to do to keep a call alive across an Android
 /// process death, a desktop sleep or a Wi-Fi handover. Implemented in Kotlin or
 /// Rust, never inferred from the transport.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SessionLifecycle {
     /// The foreground service / CallKit provider should be running.
     pub foreground_service: bool,
@@ -353,6 +353,17 @@ pub struct SessionLifecycle {
     pub screen_off: bool,
     /// The network changed identity (Wi-Fi to cellular, VPN on).
     pub network_changed: bool,
+}
+
+impl Default for SessionLifecycle {
+    fn default() -> Self {
+        Self {
+            foreground_service: false,
+            app_in_foreground: true,
+            screen_off: false,
+            network_changed: false,
+        }
+    }
 }
 
 impl SessionLifecycle {

@@ -331,8 +331,6 @@ impl AudioMixer {
     pub fn forget(&mut self, member_id: &str) {
         self.pending.remove(member_id);
         self.resamplers.remove(member_id);
-        self.gains.remove(member_id);
-        self.muted.remove(member_id);
     }
 
     /// Discard everything. Used on leave: leftover audio from a previous call
