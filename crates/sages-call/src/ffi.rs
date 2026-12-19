@@ -525,13 +525,16 @@ pub fn to_ffi_state(state: &CallState) -> FfiCallState {
                 .chain(state.playback_volumes.keys())
                 .map(|id| id.as_str())
                 .collect();
-            ids.into_iter()
+            let mut playback: Vec<FfiPlayback> = ids
+                .into_iter()
                 .map(|member_id| FfiPlayback {
                     member_id: member_id.to_owned(),
                     muted: state.playback_muted(member_id),
                     volume: state.playback_volume(member_id),
                 })
-                .collect()
+                .collect();
+            playback.sort_by(|a, b| a.member_id.cmp(&b.member_id));
+            playback
         },
     }
 }
@@ -756,7 +759,9 @@ static RUNTIME: std::sync::OnceLock<tokio::runtime::Handle> = std::sync::OnceLoc
 ///
 /// Returns `false` if either was already installed.
 pub fn install(factory: Arc<dyn CallFactory>, rt: tokio::runtime::Handle) -> bool {
-    RUNTIME.set(rt).is_ok() && FACTORY.set(factory).is_ok()
+    let runtime = RUNTIME.set(rt).is_ok();
+    let factory = FACTORY.set(factory).is_ok();
+    runtime && factory
 }
 
 /// Whether the factory and runtime are installed, for a startup check that wants
@@ -943,8 +948,11 @@ impl FfiCall {
         member_id: String,
         volume: f32,
     ) -> Result<(), FfiCallError> {
+        if !volume.is_finite() {
+            return Err(FfiCallError::Failed("volume is not a number".into()));
+        }
         self.inner
-            .set_member_playback_volume(&member_id, volume)
+            .set_member_playback_volume(&member_id, volume.clamp(0.0, 1.0))
             .await
             .map_err(FfiCallError::from)
     }

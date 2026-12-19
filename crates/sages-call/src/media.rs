@@ -300,7 +300,7 @@ pub fn to_audio_frame(frame: &crate::capture::PcmFrame) -> matrix_rtc_media::Aud
     AudioFrame {
         data: frame.data.clone(),
         sample_rate: frame.sample_rate,
-        num_channels: frame.channels as u32,
+        num_channels: u32::from(frame.channels),
         samples_per_channel: frame.samples_per_channel,
     }
 }
