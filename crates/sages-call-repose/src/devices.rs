@@ -60,6 +60,15 @@ pub fn cameras() -> Vec<MediaDevice> {
             {
                 continue;
             }
+            let index = std::fs::read_to_string(format!("/sys/class/video4linux/{name}/index"))
+                .ok()
+                .and_then(|text| text.trim().parse::<u32>().ok())
+                .unwrap_or(0);
+            if index != 0 {
+                // Metadata and secondary nodes of one camera are not capture
+                // devices of their own.
+                continue;
+            }
             let label = std::fs::read_to_string(format!("/sys/class/video4linux/{name}/name"))
                 .map(|text| text.trim().to_owned())
                 .unwrap_or_else(|_| format!("Camera ({name})"));
