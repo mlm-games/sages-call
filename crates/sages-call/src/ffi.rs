@@ -587,11 +587,22 @@ impl FfiCallIntent {
 pub enum FfiCallError {
     #[error("{0}")]
     Failed(String),
+    /// A failure classified by the engine, so the host can branch on the
+    /// reason instead of matching strings.
+    #[error("{message}")]
+    Classified {
+        kind: FfiDiagnosticKind,
+        message: String,
+    },
 }
 
 impl From<crate::errors::CallError> for FfiCallError {
     fn from(error: crate::errors::CallError) -> Self {
-        Self::Failed(error.to_string())
+        let diagnostic = error.diagnostic();
+        Self::Classified {
+            kind: diagnostic_kind(diagnostic.kind),
+            message: error.to_string(),
+        }
     }
 }
 
