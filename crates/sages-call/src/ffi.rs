@@ -800,7 +800,7 @@ pub struct FfiCall {
     >,
     /// Last converted frame per tile, keyed by its generation.
     snapshots: std::sync::Mutex<
-        std::collections::HashMap<crate::state::TileId, (u64, FfiFrameSnapshot)>,
+        std::collections::HashMap<crate::state::TileId, (usize, u64, FfiFrameSnapshot)>,
     >,
     /// The last lifecycle reported, so a foreground toggle keeps its fields.
     lifecycle: std::sync::Mutex<crate::state::SessionLifecycle>,
@@ -1058,14 +1058,16 @@ impl FfiCall {
         let Some(slot) = self.slot(&id) else {
             return empty_snapshot();
         };
+        let identity = slot.identity();
         let generation = slot.generation();
         {
             let cache = self
                 .snapshots
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
-            if let Some((cached, snapshot)) = cache.get(&id)
-                && *cached == generation
+            if let Some((cached_slot, cached_generation, snapshot)) = cache.get(&id)
+                && *cached_slot == identity
+                && *cached_generation == generation
             {
                 return snapshot.clone();
             }
@@ -1079,7 +1081,7 @@ impl FfiCall {
             let slots = self.slots.lock().unwrap_or_else(|error| error.into_inner());
             cache.retain(|id, _| slots.contains_key(id));
         }
-        cache.insert(id, (generation, snapshot.clone()));
+        cache.insert(id, (identity, generation, snapshot.clone()));
         snapshot
     }
 

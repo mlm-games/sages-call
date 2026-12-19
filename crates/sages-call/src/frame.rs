@@ -224,6 +224,12 @@ impl FrameSlot {
         self.lock().generation
     }
 
+    /// Identity of this slot, so a reused tile id is not mistaken for the old
+    /// slot's cached frame.
+    pub fn identity(&self) -> usize {
+        Arc::as_ptr(&self.inner) as *const () as usize
+    }
+
     /// How long since anything was published. `None` before the first frame.
     ///
     /// This is the detector for the most common MatrixRTC failure there is: the
