@@ -69,10 +69,6 @@ pub fn roster_from(tiles: &matrix_rtc_media::Tiles, participants: &[Participant]
 
 /// Merge the engine's own-tile record into the roster view, since our own tile is
 /// deliberately *beside* the list rather than in it.
-pub fn own_tile(state: &matrix_rtc_media::LocalState) -> Option<matrix_rtc_media::CallTile> {
-    Some(state.tile.clone())
-}
-
 pub fn tile_kind(kind: RtcTileKind) -> TileKind {
     match kind {
         RtcTileKind::Person => TileKind::Person,
@@ -119,27 +115,6 @@ pub fn member(member: &Participant) -> Member {
                 muted: s.muted,
             })
             .collect(),
-    }
-}
-
-pub fn tile(t: &matrix_rtc_media::CallTile) -> Tile {
-    Tile {
-        id: TileId {
-            member_id: t.member_id.clone(),
-            kind: tile_kind(t.kind),
-        },
-        user_id: t.user_id.clone(),
-        device_id: t.device_id.clone(),
-        hero: t.hero,
-        has_video: t.has_video,
-        microphone_muted: t.microphone_muted,
-        speaking: t.speaking,
-        hand_raised_at_ms: t.hand_raised_at_ms,
-        // A `CallTile` record has no `is_local`: the engine keeps our own tile
-        // beside the roster, never in it. `snapshot` resolves localness against
-        // the participant roster, where `is_local` actually lives.
-        is_local: false,
-        reachable: !matches!(t.connection, matrix_rtc_media::ConnectionState::Unreachable),
     }
 }
 
@@ -195,18 +170,19 @@ pub fn snapshot(
                     kind: tile_kind(entry.id.kind),
                 },
                 user_id: entry.user_id.clone(),
-                device_id: participant.and_then(|p| p.device_id.clone()),
+                device_id: known
+                    .and_then(|record| record.device_id.clone())
+                    .or_else(|| participant.and_then(|p| p.device_id.clone())),
                 hero: entry.hero,
                 has_video,
                 microphone_muted,
                 speaking,
                 hand_raised_at_ms: participant.and_then(|p| p.hand_raised_at_ms),
                 is_local: own_id.as_deref() == Some(entry.id.member_id.as_str()),
-                reachable: participant
-                    .map(|p| {
-                        !matches!(p.connection, matrix_rtc_media::ConnectionState::Unreachable)
-                    })
-                    .unwrap_or(false),
+                // Unknown is treated as reachable, like `member()` and `tile()`.
+                reachable: participant.is_none_or(|p| {
+                    !matches!(p.connection, matrix_rtc_media::ConnectionState::Unreachable)
+                }),
             }
         })
         .collect();

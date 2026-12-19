@@ -798,6 +798,12 @@ pub struct FfiCall {
     slots: Arc<
         std::sync::Mutex<std::collections::HashMap<crate::state::TileId, crate::frame::FrameSlot>>,
     >,
+    /// Last converted frame per tile, keyed by its generation.
+    snapshots: std::sync::Mutex<
+        std::collections::HashMap<crate::state::TileId, (u64, FfiFrameSnapshot)>,
+    >,
+    /// The last lifecycle reported, so a foreground toggle keeps its fields.
+    lifecycle: std::sync::Mutex<crate::state::SessionLifecycle>,
     /// Observation tasks, aborted when the host drops the call.
     tasks: std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
@@ -894,6 +900,8 @@ pub async fn open_call(
     Ok(Arc::new(FfiCall {
         inner: handle,
         slots: Default::default(),
+        snapshots: Default::default(),
+        lifecycle: std::sync::Mutex::new(crate::state::SessionLifecycle::default()),
         tasks: Default::default(),
     }))
 }
@@ -1047,22 +1055,44 @@ impl FfiCall {
     /// that is already in memory.
     pub fn latest_frame(&self, member_id: String, kind: FfiTileKind) -> FfiFrameSnapshot {
         let id = crate::state::TileId::new(member_id, tile_kind(kind));
-        match self.slot(&id) {
-            Some(slot) => snapshot_of(&slot),
-            None => empty_snapshot(),
+        let Some(slot) = self.slot(&id) else {
+            return empty_snapshot();
+        };
+        let generation = slot.generation();
+        {
+            let cache = self
+                .snapshots
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            if let Some((cached, snapshot)) = cache.get(&id)
+                && *cached == generation
+            {
+                return snapshot.clone();
+            }
         }
+        let snapshot = snapshot_of(&slot);
+        let mut cache = self
+            .snapshots
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        {
+            let slots = self.slots.lock().unwrap_or_else(|error| error.into_inner());
+            cache.retain(|id, _| slots.contains_key(id));
+        }
+        cache.insert(id, (generation, snapshot.clone()));
+        snapshot
     }
 
     /// Report app lifecycle. Backgrounding pauses video decoding without ending
     /// the call, which is the difference between a call that survives being
     /// pocketed and one the SFU tears down.
     pub fn set_app_in_foreground(&self, foreground: bool) {
-        self.inner.set_lifecycle(crate::state::SessionLifecycle {
-            foreground_service: true,
-            app_in_foreground: foreground,
-            screen_off: false,
-            network_changed: false,
-        });
+        let mut lifecycle = self
+            .lifecycle
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        lifecycle.app_in_foreground = foreground;
+        self.inner.set_lifecycle(lifecycle.clone());
     }
 
     pub fn current_state(&self) -> FfiCallState {
