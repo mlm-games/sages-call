@@ -163,23 +163,23 @@ pub fn snapshot(
 
     // Full records by member, so a tile in the detail window gets its real
     // stream flags and a tile outside it degrades to "we do not know yet".
-    let detail: HashMap<&str, &matrix_rtc_media::CallTile> = roster
+    let detail: HashMap<(&str, RtcTileKind), &matrix_rtc_media::CallTile> = roster
         .detail
         .iter()
-        .map(|t| (t.member_id.as_str(), t))
+        .map(|t| ((t.member_id.as_str(), t.kind), t))
         .collect();
 
     let tiles = roster
         .order
         .iter()
         .map(|entry| {
-            let known = detail.get(entry.id.member_id.as_str());
+            let known = detail.get(&(entry.id.member_id.as_str(), entry.id.kind));
             let participant = participants
                 .iter()
                 .find(|p| p.member_id == entry.id.member_id);
-            let camera_live =
-                participant.is_some_and(|p| !stream_muted(p, MediaStreamKind::Camera));
-            let has_video = known.map(|t| t.has_video).unwrap_or(camera_live);
+            let has_video = known.map(|t| t.has_video).unwrap_or_else(|| {
+                participant.is_some_and(|p| !stream_muted(p, entry.id.kind.video_stream()))
+            });
             let microphone_muted = known.map(|t| t.microphone_muted).unwrap_or_else(|| {
                 // No record and no participant: nothing published, so muted.
                 participant.is_none_or(|p| stream_muted(p, MediaStreamKind::Microphone))
