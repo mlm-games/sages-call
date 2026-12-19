@@ -780,6 +780,22 @@ pub struct FfiCall {
     slots: Arc<
         std::sync::Mutex<std::collections::HashMap<crate::state::TileId, crate::frame::FrameSlot>>,
     >,
+    /// Observation tasks, aborted when the host drops the call.
+    tasks: std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>,
+}
+
+impl Drop for FfiCall {
+    fn drop(&mut self) {
+        let tasks = std::mem::take(
+            &mut *self
+                .tasks
+                .lock()
+                .unwrap_or_else(|error| error.into_inner()),
+        );
+        for task in tasks {
+            task.abort();
+        }
+    }
 }
 
 fn empty_snapshot() -> FfiFrameSnapshot {
@@ -846,13 +862,18 @@ pub async fn open_call(
     let factory = FACTORY
         .get()
         .ok_or_else(|| FfiCallError::Failed("the call factory has not been installed".into()))?;
+    let intent = intent.into_rust();
+    let mut request = config.into_rust();
+    // A start rings the room; the config has no ring field of its own.
+    request.ring = intent.is_start();
     let handle = factory
-        .open(room_id, intent.into_rust(), config.into_rust(), sink)
+        .open(room_id, intent, request, sink)
         .await
         .map_err(FfiCallError::from)?;
     Ok(Arc::new(FfiCall {
         inner: handle,
         slots: Default::default(),
+        tasks: Default::default(),
     }))
 }
 
@@ -1062,12 +1083,13 @@ impl FfiCall {
         };
         let handle = self.inner.clone();
         let slots = self.slots.clone();
-        rt.spawn(async move {
+        let task = rt.spawn(async move {
             let mut receiver = handle.subscribe();
             loop {
                 // Clone before any `.await`: a `watch::Ref` borrows the channel,
                 // and holding it across a yield stalls every writer.
                 let state = receiver.borrow().clone();
+                let mut live = Vec::with_capacity(state.tiles.len());
                 for tile in &state.tiles {
                     let id = tile.id.clone();
                     let slots = slots.clone();
@@ -1075,8 +1097,13 @@ impl FfiCall {
                     slots
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
-                        .insert(id, video.slot);
+                        .insert(id.clone(), video.slot);
+                    live.push(id);
                 }
+                slots
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .retain(|id, _| live.contains(id));
                 if let Some(observer) = observer.as_ref() {
                     observer.on_state_changed(to_ffi_state(&state));
                 }
@@ -1088,6 +1115,10 @@ impl FfiCall {
                 }
             }
         });
+        self.tasks
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .push(task);
     }
 }
 

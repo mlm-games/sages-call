@@ -55,11 +55,11 @@ impl CallError {
         {
             return Self::AuthService(message.to_owned());
         }
-        if lower.contains("connect") || lower.contains("websocket") || lower.contains("sfu") {
-            return Self::Transport(message.to_owned());
-        }
         if lower.contains("power level") || lower.contains("forbidden") || lower.contains("403") {
             return Self::CannotOpenSlot;
+        }
+        if lower.contains("connect") || lower.contains("websocket") || lower.contains("sfu") {
+            return Self::Transport(message.to_owned());
         }
         if lower.contains("slot") || lower.contains("membership") || lower.contains("sticky") {
             return Self::Signalling(message.to_owned());
@@ -74,7 +74,7 @@ impl CallError {
             Self::Transport(_) => (DiagnosticKind::SfuUnreachable, Severity::Error),
             Self::Signalling(_) => (DiagnosticKind::Signalling, Severity::Error),
             Self::Permission(_) => (DiagnosticKind::PermissionDenied, Severity::Error),
-            Self::CannotOpenSlot => (DiagnosticKind::Signalling, Severity::Error),
+            Self::CannotOpenSlot => (DiagnosticKind::PermissionDenied, Severity::Error),
             Self::Capture(_) => (DiagnosticKind::MediaDevice, Severity::Warning),
             Self::NotJoined | Self::AlreadyJoined => (DiagnosticKind::Internal, Severity::Warning),
             Self::Engine(_) | Self::Internal(_) => (DiagnosticKind::Internal, Severity::Error),
