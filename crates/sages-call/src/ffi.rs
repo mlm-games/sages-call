@@ -629,8 +629,10 @@ pub struct FfiCallConfig {
 impl FfiCallConfig {
     pub fn into_rust(self) -> crate::actor::StartRequest {
         crate::actor::StartRequest {
-            slot_id: self.slot_id,
-            livekit_service_url_fallback: self.livekit_service_url_fallback,
+            slot_id: self.slot_id.filter(|value| !value.is_empty()),
+            livekit_service_url_fallback: self
+                .livekit_service_url_fallback
+                .filter(|value| !value.is_empty()),
             element_call_compat: match self.element_call_compat {
                 FfiElementCallCompat::Off => crate::backend::ElementCallCompat::Off,
                 FfiElementCallCompat::StickyEvents => {
@@ -862,6 +864,9 @@ pub async fn open_call(
     let factory = FACTORY
         .get()
         .ok_or_else(|| FfiCallError::Failed("the call factory has not been installed".into()))?;
+    if room_id.trim().is_empty() {
+        return Err(FfiCallError::Failed("room id is empty".into()));
+    }
     let intent = intent.into_rust();
     let mut request = config.into_rust();
     // A start rings the room; the config has no ring field of its own.
@@ -969,6 +974,16 @@ impl FfiCall {
     }
 
     pub fn push_microphone_frame(&self, frame: FfiPcmFrame) -> Result<(), FfiCallError> {
+        let expected = frame.samples_per_channel as usize * frame.channels as usize * 2;
+        if frame.channels == 0
+            || frame.sample_rate == 0
+            || frame.data.len() < expected
+            || frame.data.len() > expected + 1
+        {
+            return Err(FfiCallError::Failed(
+                "invalid microphone frame: data does not match its declared shape".into(),
+            ));
+        }
         self.inner.push_microphone_frame(frame.into());
         Ok(())
     }
