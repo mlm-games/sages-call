@@ -1115,7 +1115,10 @@ fn icon_button(symbol: Symbol, tint: Color, click: impl Fn() + 'static) -> View 
         Icon(symbol).size(Sp(20.0)).color(tint),
         click,
         IconButtonConfig {
-            container_size: Some(size::TOP_BAR_BUTTON),
+            container_size: Some(repose_core::DpSize::new(
+                size::TOP_BAR_BUTTON,
+                size::TOP_BAR_BUTTON,
+            )),
             ..Default::default()
         },
     )
