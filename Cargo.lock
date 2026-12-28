@@ -4084,7 +4084,7 @@ dependencies = [
 [[package]]
 name = "matrix-sdk"
 version = "0.20.0"
-source = "git+https://github.com/mlm-games/matrix-rust-sdk?rev=03b8374000f92163a395fb3ccd643b1195802c7c#03b8374000f92163a395fb3ccd643b1195802c7c"
+source = "git+https://github.com/mlm-games/matrix-rust-sdk?rev=5a84238e95ebf80b698cfd11149f35fe6aee9571#5a84238e95ebf80b698cfd11149f35fe6aee9571"
 dependencies = [
  "anymap3",
  "as_variant",
@@ -4138,7 +4138,7 @@ dependencies = [
 [[package]]
 name = "matrix-sdk-base"
 version = "0.20.0"
-source = "git+https://github.com/mlm-games/matrix-rust-sdk?rev=03b8374000f92163a395fb3ccd643b1195802c7c#03b8374000f92163a395fb3ccd643b1195802c7c"
+source = "git+https://github.com/mlm-games/matrix-rust-sdk?rev=5a84238e95ebf80b698cfd11149f35fe6aee9571#5a84238e95ebf80b698cfd11149f35fe6aee9571"
 dependencies = [
  "as_variant",
  "async-trait",
@@ -4166,7 +4166,7 @@ dependencies = [
 [[package]]
 name = "matrix-sdk-common"
 version = "0.20.0"
-source = "git+https://github.com/mlm-games/matrix-rust-sdk?rev=03b8374000f92163a395fb3ccd643b1195802c7c#03b8374000f92163a395fb3ccd643b1195802c7c"
+source = "git+https://github.com/mlm-games/matrix-rust-sdk?rev=5a84238e95ebf80b698cfd11149f35fe6aee9571#5a84238e95ebf80b698cfd11149f35fe6aee9571"
 dependencies = [
  "eyeball-im",
  "futures-core",
@@ -4189,7 +4189,7 @@ dependencies = [
 [[package]]
 name = "matrix-sdk-crypto"
 version = "0.20.0"
-source = "git+https://github.com/mlm-games/matrix-rust-sdk?rev=03b8374000f92163a395fb3ccd643b1195802c7c#03b8374000f92163a395fb3ccd643b1195802c7c"
+source = "git+https://github.com/mlm-games/matrix-rust-sdk?rev=5a84238e95ebf80b698cfd11149f35fe6aee9571#5a84238e95ebf80b698cfd11149f35fe6aee9571"
 dependencies = [
  "aes",
  "as_variant",
@@ -4227,7 +4227,7 @@ dependencies = [
 [[package]]
 name = "matrix-sdk-indexeddb"
 version = "0.20.0"
-source = "git+https://github.com/mlm-games/matrix-rust-sdk?rev=03b8374000f92163a395fb3ccd643b1195802c7c#03b8374000f92163a395fb3ccd643b1195802c7c"
+source = "git+https://github.com/mlm-games/matrix-rust-sdk?rev=5a84238e95ebf80b698cfd11149f35fe6aee9571#5a84238e95ebf80b698cfd11149f35fe6aee9571"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -4259,7 +4259,7 @@ dependencies = [
 [[package]]
 name = "matrix-sdk-sqlite"
 version = "0.20.0"
-source = "git+https://github.com/mlm-games/matrix-rust-sdk?rev=03b8374000f92163a395fb3ccd643b1195802c7c#03b8374000f92163a395fb3ccd643b1195802c7c"
+source = "git+https://github.com/mlm-games/matrix-rust-sdk?rev=5a84238e95ebf80b698cfd11149f35fe6aee9571#5a84238e95ebf80b698cfd11149f35fe6aee9571"
 dependencies = [
  "as_variant",
  "async-trait",
@@ -4287,7 +4287,7 @@ dependencies = [
 [[package]]
 name = "matrix-sdk-store-encryption"
 version = "0.20.0"
-source = "git+https://github.com/mlm-games/matrix-rust-sdk?rev=03b8374000f92163a395fb3ccd643b1195802c7c#03b8374000f92163a395fb3ccd643b1195802c7c"
+source = "git+https://github.com/mlm-games/matrix-rust-sdk?rev=5a84238e95ebf80b698cfd11149f35fe6aee9571#5a84238e95ebf80b698cfd11149f35fe6aee9571"
 dependencies = [
  "base64 0.23.1",
  "blake3",
@@ -4309,7 +4309,7 @@ dependencies = [
 [[package]]
 name = "matrix-sdk-ui"
 version = "0.20.0"
-source = "git+https://github.com/mlm-games/matrix-rust-sdk?rev=03b8374000f92163a395fb3ccd643b1195802c7c#03b8374000f92163a395fb3ccd643b1195802c7c"
+source = "git+https://github.com/mlm-games/matrix-rust-sdk?rev=5a84238e95ebf80b698cfd11149f35fe6aee9571#5a84238e95ebf80b698cfd11149f35fe6aee9571"
 dependencies = [
  "as_variant",
  "async-rx",
@@ -9736,7 +9736,7 @@ dependencies = [
 [[patch.unused]]
 name = "matrix-sdk-search"
 version = "0.20.0"
-source = "git+https://github.com/mlm-games/matrix-rust-sdk?rev=03b8374000f92163a395fb3ccd643b1195802c7c#03b8374000f92163a395fb3ccd643b1195802c7c"
+source = "git+https://github.com/mlm-games/matrix-rust-sdk?rev=5a84238e95ebf80b698cfd11149f35fe6aee9571#5a84238e95ebf80b698cfd11149f35fe6aee9571"
 
 [[patch.unused]]
 name = "async-compat"
