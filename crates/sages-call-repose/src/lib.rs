@@ -18,9 +18,10 @@ pub mod tokens;
 pub mod video_tile;
 
 pub use screen::{
-    AudioOutput, AudioOutputControls, CallMedia, CallPresentation, call_screen,
-    call_screen_avatar_only, call_screen_with_local_preview, connecting_call_screen,
-    minimize_active_call, reset_active_call_ui, room_call_screen,
+    AudioOutput, AudioOutputControls, CallMedia, CallPresentation, ShareAction, ShareControls,
+    ShareSource, ShareSourceKind, ShareState, call_screen, call_screen_avatar_only,
+    call_screen_with_local_preview, connecting_call_screen, minimize_active_call,
+    reset_active_call_ui, room_call_screen,
 };
 pub use video_tile::{
     Report, VideoTileCallback, fit_rect as fit_video, payload, placeholder_colour, preview_tile,

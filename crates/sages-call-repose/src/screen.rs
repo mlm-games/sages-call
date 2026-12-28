@@ -37,7 +37,9 @@ use crate::tokens::{colour, size, text};
 use crate::video_tile::{Report, payload, placeholder_colour};
 
 mod menus;
+mod toolbar;
 use menus::*;
+use toolbar::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Sheet {
@@ -51,6 +53,8 @@ enum Sheet {
     Camera,
     Layout,
     Details,
+    Participants,
+    Share,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -69,6 +73,7 @@ struct CallUi {
     grid: bool,
     hide_reactions: bool,
     pinned: Option<TileId>,
+    expanded: Option<TileId>,
     tile_menu_member: Option<String>,
 }
 
@@ -92,12 +97,49 @@ pub struct AudioOutputControls {
     pub select: Rc<dyn Fn(String) -> Result<(), String>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShareSourceKind {
+    System,
+    Screen(u64),
+    Window(u64),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShareSource {
+    pub kind: ShareSourceKind,
+    pub name: String,
+}
+
+pub enum ShareAction {
+    List,
+    Start(ShareSource),
+    Stop,
+}
+
+#[derive(Clone, Default)]
+pub enum ShareState {
+    #[default]
+    Idle,
+    Loading,
+    Sources(Arc<[ShareSource]>),
+    Starting,
+    Sharing(String),
+    Failed(String),
+}
+
+#[derive(Clone)]
+pub struct ShareControls {
+    pub state: ShareState,
+    pub dispatch: Rc<dyn Fn(ShareAction)>,
+}
+
 #[derive(Clone)]
 pub struct CallPresentation<'a> {
     pub title: &'a str,
     pub local_preview: Option<Rc<sages_call::FrameSlot>>,
     pub set_media: Option<Rc<dyn Fn(CallMedia, bool)>>,
     pub audio_output: Option<AudioOutputControls>,
+    pub share: Option<ShareControls>,
     pub join: Option<Rc<dyn Fn()>>,
     pub invite_url: Option<String>,
     /// Host can flip the local camera lens (Android). `None` hides the
@@ -202,6 +244,7 @@ fn call_screen_inner(
             local_preview: local_slot,
             set_media: None,
             audio_output: None,
+            share: None,
             join: None,
             invite_url: None,
             switch_camera: Some(switch_camera),
@@ -228,13 +271,7 @@ fn call_screen_presented(
     let ui = (*remember_with_key("call:ui", || signal(CallUi::default()))).clone();
     ACTIVE_CALL_UI.with(|cell| *cell.borrow_mut() = Some(ui.clone()));
     if ui.get().minimized {
-        return minimized_bar(
-            &handle,
-            &state,
-            ui,
-            presentation.title,
-            presentation.set_media.clone(),
-        );
+        return minimized_bar(&handle, &state, ui, &presentation);
     }
     match state.connection {
         ConnectionState::Idle | ConnectionState::OpeningSlot => {
@@ -277,15 +314,6 @@ fn lobby(
     let preview =
         Column(Modifier::new().fill_max_size().gap(Dp(8.0))).with_children(preview_children);
 
-    let sheet_presentation = CallPresentation {
-        title: presentation.title,
-        local_preview: presentation.local_preview.clone(),
-        set_media: presentation.set_media.clone(),
-        audio_output: presentation.audio_output.clone(),
-        join: presentation.join.clone(),
-        invite_url: presentation.invite_url.clone(),
-        switch_camera: presentation.switch_camera.clone(),
-    };
     let mut center_children = vec![preview];
     if let Some(join) = &presentation.join {
         let join = join.clone();
@@ -305,15 +333,9 @@ fn lobby(
                 Column(Modifier::new().padding(Dp(24.0)).gap(Dp(24.0)))
                     .with_children(center_children),
             ),
-            controls(
-                &handle,
-                state,
-                ui.clone(),
-                presentation.set_media.clone(),
-                presentation.audio_output.is_some(),
-            ),
+            controls(&handle, state, ui.clone(), presentation),
         ]),
-        sheet_layer(&handle, state, ui, sheet_presentation),
+        sheet_layer(&handle, state, ui, presentation.clone()),
     ])
 }
 
@@ -373,7 +395,7 @@ fn in_call(
             ui.clone(),
             &presentation.invite_url,
         ),
-        banner(&handle, state, presentation.set_media.clone()),
+        banner(&handle, state, &presentation),
         stage(
             &handle,
             state,
@@ -382,13 +404,7 @@ fn in_call(
             presentation.switch_camera.clone(),
             ui.clone(),
         ),
-        controls(
-            &handle,
-            state,
-            ui.clone(),
-            presentation.set_media.clone(),
-            presentation.audio_output.is_some(),
-        ),
+        controls(&handle, state, ui.clone(), &presentation),
     ]));
 
     if state.connection == ConnectionState::Reconnecting {
@@ -430,7 +446,13 @@ fn top_bar(
                 .color(colour::text_secondary()),
         )),
     ];
-    if invite_url.is_some() {
+    let people = ui.clone();
+    buttons.push(icon_button(
+        icons::GROUP,
+        colour::text_primary(),
+        move || show_sheet(&people, Sheet::Participants, None),
+    ));
+    if invite_url.is_some() && repose_core::locals::get_window_container_width() >= 400.0 {
         let ui = ui.clone();
         buttons.push(icon_button(
             icons::INVITE,
@@ -449,38 +471,6 @@ fn top_bar(
         .align_items(AlignItems::CENTER)
         .padding(Dp(4.0)))
     .with_children(buttons)
-}
-
-fn banner(
-    handle: &CallHandle,
-    state: &CallState,
-    media: Option<Rc<dyn Fn(CallMedia, bool)>>,
-) -> View {
-    if !state.local.is_screen_sharing {
-        return UiBox(Modifier::new());
-    }
-    Row(Modifier::new()
-        .fill_max_width()
-        .padding(Dp(8.0))
-        .background(colour::sharing_banner())
-        .clip_rounded(Dp(24.0))
-        .align_items(AlignItems::CENTER)
-        .gap(Dp(8.0)))
-    .child((
-        Icon(icons::SCREEN_SHARE)
-            .size(Sp(16.0))
-            .color(colour::text_primary()),
-        Text(text::SHARING_BANNER)
-            .size(Sp(12.0))
-            .color(colour::text_primary())
-            .modifier(Modifier::new().weight(1.0)),
-        Button(
-            Modifier::new(),
-            media_action(handle, media, CallMedia::ScreenShare, false),
-            ButtonConfig::default(),
-            || Text(text::STOP_SHARING),
-        ),
-    ))
 }
 
 fn stage(
@@ -524,80 +514,103 @@ fn stage(
             }
         });
     let width = repose_core::locals::get_window_container_width();
-    let columns = if width >= 660.0 { 3 } else { 2 };
-    let gap = Dp(8.0);
-    let people: Vec<_> = tiles
-        .into_iter()
-        .filter(|tile| spotlight.is_none_or(|share| share.id != tile.id))
-        .collect();
-    let pip_local = if spotlight.is_none() && !ui_state.grid && width < 660.0 && people.len() == 2 {
-        people
-            .iter()
-            .copied()
-            .find(|tile| tile.is_local)
-            .filter(|local| {
-                people
-                    .iter()
-                    .any(|tile| !tile.is_local && tile.id != local.id)
-            })
-    } else {
-        None
+    let height = repose_core::locals::get_window_container_height();
+    let card = |tile: &Tile, fixed| {
+        tile_card(
+            handle,
+            tile,
+            state,
+            show_video,
+            local_preview,
+            ui_state.hide_reactions,
+            fixed,
+            switch_camera.clone(),
+            ui.clone(),
+        )
     };
-    let row_people: Vec<&Tile> = match pip_local {
-        Some(local) => people
-            .iter()
-            .copied()
-            .filter(|tile| tile.id != local.id)
-            .collect(),
-        None => people.clone(),
-    };
-    let tile_height = if pip_local.is_some() {
-        (width * 1.05).clamp(220.0, 540.0)
-    } else if spotlight.is_some() {
-        92.0
-    } else if people.len() <= 2 {
-        (width * 0.58).clamp(120.0, 260.0)
-    } else {
-        (width / columns as f32 * 0.86).clamp(100.0, 220.0)
-    };
-    let columns = if spotlight.is_none() && people.len() <= 2 && width < 660.0 {
-        1
-    } else {
-        columns
-    };
-    let mut rows = Vec::new();
-    if let Some(share) = spotlight {
-        rows.push(
-            Row(Modifier::new()
-                .fill_max_width()
-                .height(Dp((width * 0.59).clamp(150.0, 480.0))))
-            .child(tile_card(
-                handle,
-                share,
-                state,
-                show_video,
-                None,
-                ui_state.hide_reactions,
-                None,
-                switch_camera.clone(),
-                ui.clone(),
-            )),
+    if let Some(focus) = spotlight {
+        let expanded = ui_state.expanded.as_ref() == Some(&focus.id);
+        let main = Row(Modifier::new()
+            .weight(1.0)
+            .min_width(Dp::ZERO)
+            .min_height(Dp::ZERO))
+        .child(card(focus, None));
+        let others = tiles.iter().copied().filter(|tile| tile.id != focus.id);
+        let container = Modifier::new()
+            .fill_max_width()
+            .weight(1.0)
+            .min_height(Dp::ZERO)
+            .gap(Dp(10.0))
+            .padding(Dp(10.0));
+        if expanded || tiles.len() == 1 {
+            return Column(container).child(main);
+        }
+        if width >= 840.0 || (width > height && height < 520.0) {
+            let w = (width * 0.21).clamp(122.0, 212.0);
+            let cards = others
+                .map(|tile| card(tile, Some((Dp(w), Dp(w * 0.65)))))
+                .collect();
+            let strip = repose_ui::scroll::ScrollArea(
+                Modifier::new().width(Dp(w)).fill_max_height(),
+                repose_ui::scroll::remember_scroll_state("call:participants"),
+                Column(Modifier::new().gap(Dp(8.0))).with_children(cards),
+            );
+            return Row(container).child((main, strip));
+        }
+        let h = (height * 0.17).clamp(84.0, 140.0);
+        let cards = others
+            .map(|tile| card(tile, Some((Dp(h * 1.45), Dp(h)))))
+            .collect();
+        let strip = repose_ui::scroll::HorizontalScrollArea(
+            Modifier::new().fill_max_width().height(Dp(h)),
+            repose_ui::scroll::remember_horizontal_scroll_state("call:filmstrip"),
+            Row(Modifier::new().gap(Dp(8.0))).with_children(cards),
         );
+        return Column(container).child((main, strip));
     }
-    for row in row_people.chunks(columns) {
-        let cards = row.iter().map(|tile| {
-            tile_card(
-                handle,
-                tile,
-                state,
-                show_video,
-                local_preview,
-                ui_state.hide_reactions,
-                None,
-                switch_camera.clone(),
-                ui.clone(),
-            )
-        });
+    let container = Modifier::new()
+        .fill_max_width()
+        .weight(1.0)
+        .min_height(Dp::ZERO);
+    if tiles.len() == 1 {
+        return Row(container.padding(Dp(10.0))).child(card(tiles[0], None));
+    }
+    if !ui_state.grid
+        && width < 660.0
+        && tiles.len() == 2
+        && let Some(local) = tiles.iter().find(|t| t.is_local)
+        && let Some(remote) = tiles.iter().find(|t| !t.is_local)
+    {
+        let pip = UiBox(
+            Modifier::new()
+                .absolute()
+                .offset_right(Dp(20.0))
+                .offset_bottom(Dp(20.0)),
+        )
+        .child(card(local, Some((Dp(88.0), Dp(124.0)))));
+        return ZStack(container).child((
+            Row(Modifier::new().fill_max_size().padding(Dp(10.0))).child(card(remote, None)),
+            pip,
+        ));
+    }
+    let columns = match (width, tiles.len()) {
+        (w, 2) if w < 520.0 => 1,
+        (w, n) if w >= 1140.0 && n > 6 => 4,
+        (w, n) if w >= 780.0 && (n == 3 || n >= 5) => 3,
+        _ => 2,
+    };
+    let gap = Dp(8.0);
+    let rows_count = tiles.len().div_ceil(columns);
+    let tile_height = ((height
+        - size::TOP_BAR_HEIGHT.0
+        - size::CONTROLS_HEIGHT.0
+        - 24.0
+        - gap.0 * (rows_count - 1) as f32)
+        / rows_count as f32)
+        .clamp(128.0, (width / columns as f32).max(128.0));
+    let mut rows = Vec::new();
+    for row in tiles.chunks(columns) {
+        let cards = row.iter().map(|tile| card(tile, None));
         let placeholders = (row.len()..columns).map(|_| UiBox(Modifier::new().weight(1.0)));
         rows.push(
             Row(Modifier::new()
@@ -607,38 +620,11 @@ fn stage(
             .with_children(cards.chain(placeholders).collect()),
         );
     }
-    let grid_view = repose_ui::scroll::ScrollArea(
-        Modifier::new()
-            .fill_max_width()
-            .weight(1.0)
-            .min_height(Dp::ZERO),
+    repose_ui::scroll::ScrollArea(
+        container,
         repose_ui::scroll::remember_scroll_state("call:stage"),
         Column(Modifier::new().fill_max_width().padding(Dp(10.0)).gap(gap)).with_children(rows),
-    );
-    match pip_local {
-        Some(local) => ZStack(Modifier::new().fill_max_size()).with_children(vec![
-            grid_view,
-            Column(
-                Modifier::new()
-                    .fill_max_size()
-                    .padding(Dp(16.0))
-                    .align_items(AlignItems::FLEX_END)
-                    .justify_content(JustifyContent::FLEX_END),
-            )
-            .child(tile_card(
-                handle,
-                local,
-                state,
-                show_video,
-                local_preview,
-                ui_state.hide_reactions,
-                Some((Dp(88.0), Dp(132.0))),
-                switch_camera.clone(),
-                ui.clone(),
-            )),
-        ]),
-        None => grid_view,
-    }
+    )
 }
 
 fn tile_card(
@@ -708,7 +694,37 @@ fn tile_card(
             .child(Text(emoji.clone()).size(Sp(30.0))),
         );
     }
-    if !share {
+    if share {
+        let id = tile.id.clone();
+        let expand_ui = ui.clone();
+        let expanded = ui.get().expanded.as_ref() == Some(&id);
+        layers.push(
+            UiBox(
+                Modifier::new()
+                    .absolute()
+                    .offset_top(Dp(4.0))
+                    .offset_right(Dp(4.0))
+                    .clip_rounded(Dp(24.0))
+                    .background(colour::scrim()),
+            )
+            .child(icon_button(
+                if expanded {
+                    icons::EXIT_FULLSCREEN
+                } else {
+                    icons::FULLSCREEN
+                },
+                colour::text_primary(),
+                move || {
+                    expand_ui.set(CallUi {
+                        grid: false,
+                        pinned: Some(id.clone()),
+                        expanded: (!expanded).then(|| id.clone()),
+                        ..expand_ui.get()
+                    });
+                },
+            )),
+        );
+    } else {
         let menu_ui = ui.clone();
         let menu_member = tile.id.member_id.clone();
         layers.push(
@@ -794,6 +810,7 @@ fn tile_card(
             .border(Dp(ring_width), ring_colour, size::TILE_RADIUS)
             .on_click(move || {
                 let mut current = ui.get();
+                current.expanded = None;
                 if current.pinned.as_ref() == Some(&pin_id) {
                     current.pinned = None;
                 } else {
@@ -948,102 +965,6 @@ fn label_of(kind: DiagnosticKind) -> &'static str {
 // Controls
 // ---------------------------------------------------------------------------
 
-fn controls(
-    handle: &CallHandle,
-    state: &CallState,
-    ui: Signal<CallUi>,
-    media: Option<Rc<dyn Fn(CallMedia, bool)>>,
-    show_audio_output: bool,
-) -> View {
-    let local = &state.local;
-    let mut actions: Vec<View> = Vec::new();
-    actions.push(round_button(
-        if local.microphone_enabled {
-            icons::MIC
-        } else {
-            icons::MIC_OFF
-        },
-        !local.microphone_enabled,
-        false,
-        media_action(
-            handle,
-            media.clone(),
-            CallMedia::Microphone,
-            !local.microphone_enabled,
-        ),
-    ));
-    actions.push(round_button(
-        if local.camera_enabled {
-            icons::CAMERA
-        } else {
-            icons::CAMERA_OFF
-        },
-        !local.camera_enabled,
-        false,
-        media_action(
-            handle,
-            media.clone(),
-            CallMedia::Camera,
-            !local.camera_enabled,
-        ),
-    ));
-    actions.push(round_button(
-        icons::SCREEN_SHARE,
-        local.is_screen_sharing,
-        false,
-        media_action(
-            handle,
-            media.clone(),
-            CallMedia::ScreenShare,
-            !local.is_screen_sharing,
-        ),
-    ));
-    let reactions_ui = ui.clone();
-    let reactions_open = ui.get().sheet == Sheet::Reactions;
-    actions.push(round_button(
-        icons::REACTIONS,
-        reactions_open,
-        false,
-        move || show_sheet(&reactions_ui, Sheet::Reactions, None),
-    ));
-    if show_audio_output {
-        let devices_ui = ui.clone();
-        actions.push(round_button(icons::VOLUME, false, false, move || {
-            show_sheet(&devices_ui, Sheet::Devices, None)
-        }));
-    }
-    actions.push(round_button(icons::HANG_UP, true, true, {
-        let handle = handle.clone();
-        move || {
-            let handle = handle.clone();
-            spawn_detached(async move {
-                let _ = handle.leave().await;
-            });
-        }
-    }));
-
-    Column(
-        Modifier::new()
-            .fill_max_width()
-            .padding_values(repose_core::PaddingValues {
-                left: size::PILL_PADDING,
-                right: size::PILL_PADDING,
-                top: size::BAR_VERTICAL_PADDING,
-                bottom: size::BAR_VERTICAL_PADDING,
-            }),
-    )
-    .child(
-        Center(Modifier::new().fill_max_width()).child(
-            Row(Modifier::new()
-                .gap(size::CONTROL_GAP)
-                .background(colour::subtle_secondary())
-                .padding(size::PILL_PADDING)
-                .clip_rounded(Dp(48.0)))
-            .with_children(actions),
-        ),
-    )
-}
-
 fn media_action(
     handle: &CallHandle,
     host: Option<Rc<dyn Fn(CallMedia, bool)>>,
@@ -1193,7 +1114,15 @@ fn sheet_layer(
     let (page, parent) = displayed_page.get();
     let (title, body) = match page {
         Sheet::None => ("", Spacer()),
-        Sheet::Settings => (text::SETTINGS, settings_menu(ui.clone())),
+        Sheet::Settings => (text::SETTINGS, settings_menu(ui.clone(), &presentation)),
+        Sheet::Participants => (
+            "Participants",
+            participants_sheet(state, ui.clone(), presentation.invite_url.is_some()),
+        ),
+        Sheet::Share => (
+            text::SHARE,
+            share_sheet(presentation.share.as_ref(), ui.clone()),
+        ),
         Sheet::Invite => ("Invite", invite_sheet(presentation.invite_url.as_deref())),
         Sheet::Reactions => (text::REACTIONS, reactions_sheet(handle, state, ui.clone())),
         Sheet::Devices => ("Audio output", devices_sheet(presentation.audio_output)),
@@ -1269,11 +1198,7 @@ fn sheet_layer(
 }
 
 fn participant_label(state: &CallState) -> String {
-    let count = state
-        .tiles
-        .iter()
-        .filter(|tile| tile.id.kind == TileKind::Person)
-        .count();
+    let count = state.members.len();
     if count == 1 {
         "1 participant".into()
     } else {
@@ -1285,14 +1210,15 @@ fn minimized_bar(
     handle: &CallHandle,
     state: &CallState,
     ui: Signal<CallUi>,
-    room_name: &str,
-    media: Option<Rc<dyn Fn(CallMedia, bool)>>,
+    presentation: &CallPresentation<'_>,
 ) -> View {
-    let name = room_name.to_owned();
+    let name = presentation.title.to_owned();
+    let sharing = sharing(state, presentation);
     Row(Modifier::new()
         .fill_max_width()
         .height(Dp(56.0))
-        .padding(Dp(12.0))
+        .padding(Dp(4.0))
+        .align_items(AlignItems::CENTER)
         .background(colour::bar_background())
         .on_click({
             let ui = ui.clone();
@@ -1314,19 +1240,41 @@ fn minimized_bar(
             false,
             media_action(
                 handle,
-                media,
+                presentation.set_media.clone(),
                 CallMedia::Microphone,
                 !state.local.microphone_enabled,
             ),
         ),
         Center(Modifier::new().weight(1.0)).child(
             Column(Modifier::new().gap(Dp(2.0))).child((
-                Text(name).size(Sp(14.0)).color(colour::text_primary()),
-                Text(participant_label(state))
-                    .size(Sp(11.0))
-                    .color(colour::text_secondary()),
+                Text(name)
+                    .size(Sp(14.0))
+                    .color(colour::text_primary())
+                    .single_line(),
+                Text(if sharing {
+                    text::SHARING_BANNER.to_owned()
+                } else {
+                    participant_label(state)
+                })
+                .size(Sp(11.0))
+                .single_line()
+                .color(if sharing {
+                    colour::sharing_accent()
+                } else {
+                    colour::text_secondary()
+                }),
             )),
         ),
+        if sharing {
+            round_button(
+                icons::STOP_SHARING,
+                true,
+                false,
+                stop_share(handle, presentation),
+            )
+        } else {
+            UiBox(Modifier::new())
+        },
         round_button(icons::HANG_UP, true, true, {
             let handle = handle.clone();
             move || {
