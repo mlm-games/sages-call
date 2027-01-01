@@ -77,7 +77,7 @@ pub enum ConnectionState {
 
 /// Which stage of establishing a call the engine is in. Hosts can surface this
 /// while `open_call` is still awaiting the homeserver and the SFU.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ConnectingPhase {
     #[default]
     Preparing,

@@ -293,7 +293,7 @@ fn connecting_steps(phase: sages_call::ConnectingPhase, elapsed: u64) -> View {
 pub fn connecting_call_screen(
     connecting: ConnectingCall,
     retry: impl Fn() + 'static,
-    cancel: impl Fn() + 'static,
+    cancel: impl Fn() + Clone + 'static,
 ) -> View {
     let elapsed = remember_with_key("connecting-call-elapsed", || signal(0u64));
     let _timer = remember_with_key("connecting-call-timer", || {
@@ -303,7 +303,6 @@ pub fn connecting_call_screen(
         })
     });
     let seconds = elapsed.get();
-    let cancel = Rc::new(cancel);
     let (heading, subtitle) = match &connecting.error {
         Some(error) => ("Couldn't connect".to_owned(), error.clone()),
         None => phase_copy(connecting.phase),
