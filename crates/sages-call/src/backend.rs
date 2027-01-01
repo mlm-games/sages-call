@@ -93,6 +93,8 @@ pub struct ConnectRequest {
     pub livekit_service_url_fallback: Option<String>,
     pub element_call_compat: ElementCallCompat,
     pub sender_verification: SenderVerification,
+    /// Live connection-stage updates for the connecting UI.
+    pub progress: Option<tokio::sync::watch::Sender<crate::state::ConnectingPhase>>,
 }
 
 /// A joined call.

@@ -27,6 +27,8 @@ pub mod frame;
 pub mod media;
 pub mod state;
 
+pub use state::ConnectingPhase;
+
 #[cfg(feature = "fake")]
 pub mod fake;
 

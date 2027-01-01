@@ -740,6 +740,7 @@ fn the_fake_backend_produces_a_ranked_roster_with_frames() {
         livekit_service_url_fallback: None,
         element_call_compat: sages_call::ElementCallCompat::default(),
         sender_verification: sages_call::SenderVerification::default(),
+        progress: None,
     };
 
     // `connect` and the roster reads are synchronous on the trait, so this test

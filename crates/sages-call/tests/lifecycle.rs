@@ -237,6 +237,7 @@ async fn pushed_frames_reach_the_publication_handle() {
                     livekit_service_url_fallback: None,
                     element_call_compat: sages_call::ElementCallCompat::default(),
                     sender_verification: sages_call::SenderVerification::default(),
+                    progress: None,
                 })
                 .await
                 .expect("connect");

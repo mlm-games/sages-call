@@ -105,6 +105,8 @@ pub struct StartRequest {
     pub slot_id: Option<String>,
     pub element_call_compat: ElementCallCompat,
     pub sender_verification: SenderVerification,
+    /// Live connection-stage updates for the connecting UI.
+    pub progress: Option<tokio::sync::watch::Sender<crate::state::ConnectingPhase>>,
 }
 
 impl StartRequest {
@@ -955,6 +957,9 @@ impl Actor {
         published.diagnostics.clear();
         let _ = self.state_tx.send_replace(published);
 
+        if let Some(progress) = &request.progress {
+            let _ = progress.send(crate::state::ConnectingPhase::Preparing);
+        }
         let connect = ConnectRequest {
             intent,
             slot_id: request.slot_id,
@@ -962,6 +967,7 @@ impl Actor {
             livekit_service_url_fallback: request.livekit_service_url_fallback,
             element_call_compat: request.element_call_compat,
             sender_verification: request.sender_verification,
+            progress: request.progress,
         };
         let mut backend = make_backend(connect.clone());
         if let Err(error) = backend.connect(connect).await {
@@ -969,7 +975,9 @@ impl Actor {
             // `refresh` cannot re-derive a connection it has no backend for —
             // it keeps whatever is there. Leaving it would show "joining" for
             // as long as the handle lives.
+            self.note(error.diagnostic());
             self.set_connection(ConnectionState::Failed);
+            self.refresh();
             return Err(error);
         }
 

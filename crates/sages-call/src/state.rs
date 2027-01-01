@@ -75,6 +75,17 @@ pub enum ConnectionState {
     Ended,
 }
 
+/// Which stage of establishing a call the engine is in. Hosts can surface this
+/// while `open_call` is still awaiting the homeserver and the SFU.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ConnectingPhase {
+    #[default]
+    Preparing,
+    LoadingRoom,
+    OpeningSlot,
+    Joining,
+}
+
 /// One renderable stream of one membership, with what a tile needs to draw and
 /// decorate itself.
 #[derive(Clone, Debug, PartialEq)]

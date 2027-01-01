@@ -196,7 +196,176 @@ pub fn reset_active_call_ui() {
     });
 }
 
-pub fn connecting_call_screen(title: String, cancel: impl Fn() + 'static) -> View {
+#[derive(Clone, Debug)]
+pub struct ConnectingCall {
+    pub title: String,
+    pub phase: sages_call::ConnectingPhase,
+    pub error: Option<String>,
+}
+
+fn phase_copy(phase: sages_call::ConnectingPhase) -> (String, String) {
+    match phase {
+        sages_call::ConnectingPhase::Preparing => (
+            "Starting call…".to_owned(),
+            "Preparing audio and video.".to_owned(),
+        ),
+        sages_call::ConnectingPhase::LoadingRoom => (
+            "Loading room…".to_owned(),
+            "Getting the room's call state from your homeserver.".to_owned(),
+        ),
+        sages_call::ConnectingPhase::OpeningSlot => (
+            "Opening call…".to_owned(),
+            "Creating the call slot on your homeserver.".to_owned(),
+        ),
+        sages_call::ConnectingPhase::Joining => (
+            "Connecting to call…".to_owned(),
+            "Getting a call token and connecting to the media server.".to_owned(),
+        ),
+    }
+}
+
+fn elapsed_label(seconds: u64) -> String {
+    format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
+fn connecting_steps(phase: sages_call::ConnectingPhase, elapsed: u64) -> View {
+    let steps = [
+        (
+            "Loading room state",
+            sages_call::ConnectingPhase::LoadingRoom,
+        ),
+        ("Opening call", sages_call::ConnectingPhase::OpeningSlot),
+        (
+            "Connecting to call server",
+            sages_call::ConnectingPhase::Joining,
+        ),
+    ];
+    let rows: Vec<View> = steps
+        .into_iter()
+        .map(|(label, step)| {
+            let done = phase > step
+                || (step == sages_call::ConnectingPhase::OpeningSlot
+                    && phase == sages_call::ConnectingPhase::Joining);
+            let active = phase == step;
+            let icon = if done {
+                Icon(icons::CHECK).size(Sp(16.0)).color(colour::accent())
+            } else if active {
+                CircularProgressIndicator(
+                    None,
+                    CircularProgressIndicatorConfig {
+                        size: Dp(18.0),
+                        color: colour::accent(),
+                        ..Default::default()
+                    },
+                )
+            } else {
+                UiBox(
+                    Modifier::new()
+                        .size(Dp(10.0), Dp(10.0))
+                        .clip_rounded(Dp(5.0))
+                        .background(colour::control_border()),
+                )
+                .child(Text(""))
+            };
+            let tint = if done || active {
+                colour::text_primary()
+            } else {
+                colour::text_secondary()
+            };
+            Row(Modifier::new().fill_max_width().gap(Dp(12.0)))
+                .with_children(vec![icon, Text(label).size(Sp(14.0)).color(tint)])
+        })
+        .collect();
+    let mut children = vec![Column(Modifier::new().gap(Dp(12.0))).with_children(rows)];
+    let hint = if elapsed >= 15 {
+        "Taking longer than usual? Check your connection, or end the call and try again."
+    } else {
+        "This can take a moment while the server responds."
+    };
+    children.push(
+        Text(format!("{}\n{}", elapsed_label(elapsed), hint))
+            .size(Sp(12.0))
+            .color(colour::text_secondary()),
+    );
+    Column(Modifier::new().gap(Dp(18.0)).padding(Dp(8.0))).with_children(children)
+}
+
+pub fn connecting_call_screen(
+    connecting: ConnectingCall,
+    retry: impl Fn() + 'static,
+    cancel: impl Fn() + 'static,
+) -> View {
+    let elapsed = remember_with_key("connecting-call-elapsed", || signal(0u64));
+    let _timer = remember_with_key("connecting-call-timer", || {
+        let elapsed = elapsed.clone();
+        repose_core::timer::interval(std::time::Duration::from_secs(1), move || {
+            elapsed.set(elapsed.get().saturating_add(1));
+        })
+    });
+    let seconds = elapsed.get();
+    let cancel = Rc::new(cancel);
+    let (heading, subtitle) = match &connecting.error {
+        Some(error) => ("Couldn't connect".to_owned(), error.clone()),
+        None => phase_copy(connecting.phase),
+    };
+    let failed = connecting.error.is_some();
+    let mut center = vec![
+        UiBox(
+            Modifier::new()
+                .size(Dp(64.0), Dp(64.0))
+                .clip_rounded(Dp(16.0))
+                .background(colour::subtle_primary()),
+        )
+        .child(Center(Modifier::new().fill_max_size()).child(if failed {
+            Icon(icons::ERROR).size(Sp(32.0)).color(colour::critical())
+        } else {
+            CircularProgressIndicator(
+                None,
+                CircularProgressIndicatorConfig {
+                    size: Dp(36.0),
+                    color: colour::accent(),
+                    ..Default::default()
+                },
+            )
+        })),
+        Text(heading).size(Sp(22.0)).color(colour::text_primary()),
+        Text(subtitle)
+            .size(Sp(14.0))
+            .color(colour::text_secondary()),
+    ];
+    if failed {
+        let cancel_close = cancel.clone();
+        center.push(
+            Column(
+                Modifier::new()
+                    .fill_max_width()
+                    .gap(Dp(12.0))
+                    .padding(Dp(8.0)),
+            )
+            .with_children(vec![
+                pill_button("Try again", colour::accent(), retry),
+                pill_button("Close", colour::subtle_primary(), cancel_close),
+            ]),
+        );
+    } else {
+        center.push(connecting_steps(connecting.phase, seconds));
+    }
+    let bottom = if failed {
+        Center(Modifier::new().fill_max_width().padding(Dp(16.0))).child(Text(""))
+    } else {
+        let cancel_call = cancel.clone();
+        Column(Modifier::new().gap(Dp(8.0)).padding(Dp(16.0))).child((
+            Center(Modifier::new().fill_max_width()).child(round_button(
+                icons::HANG_UP,
+                false,
+                true,
+                cancel_call,
+            )),
+            Text("Cancel")
+                .size(Sp(12.0))
+                .color(colour::text_secondary()),
+        ))
+    };
     shell(vec![
         Center(
             Modifier::new()
@@ -204,22 +373,14 @@ pub fn connecting_call_screen(title: String, cancel: impl Fn() + 'static) -> Vie
                 .fill_max_width(),
         )
         .child(
-            Text(title)
+            Text(connecting.title)
                 .size(Sp(18.0))
                 .color(colour::text_primary())
                 .single_line(),
         ),
-        Center(Modifier::new().weight(1.0).fill_max_width()).child(
-            Text("Connecting…")
-                .size(Sp(16.0))
-                .color(colour::text_primary()),
-        ),
-        Center(Modifier::new().fill_max_width().padding(Dp(16.0))).child(round_button(
-            icons::HANG_UP,
-            false,
-            true,
-            cancel,
-        )),
+        Center(Modifier::new().weight(1.0).fill_max_width())
+            .child(Column(Modifier::new().gap(Dp(16.0)).padding(Dp(24.0))).with_children(center)),
+        bottom,
     ])
 }
 

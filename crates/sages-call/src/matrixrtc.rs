@@ -11,6 +11,7 @@
 
 use std::cell::RefCell;
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use matrix_rtc_call::{CallKind, GroupNotify, RingConfig};
@@ -26,7 +27,21 @@ use tokio::sync::{broadcast, watch};
 use crate::actor::CallIntent;
 use crate::backend::{CallBackend, ConnectRequest, ElementCallCompat, SenderVerification};
 use crate::errors::CallError;
-use crate::state::SessionLifecycle;
+use crate::state::{ConnectingPhase, SessionLifecycle};
+
+/// A room whose state never seeds must not leave the connecting UI up forever.
+/// `LiveKitCall::join` awaits the room feeder's `seeded()` without its own
+/// deadline, so a homeserver that fails `/state` or `/members` (401, DNS,
+/// offline) hangs it indefinitely. These bounds turn that hang into an error
+/// the host can show and act on.
+const OPEN_SLOT_TIMEOUT: Duration = Duration::from_secs(15);
+const JOIN_TIMEOUT: Duration = Duration::from_secs(35);
+
+fn timed_out(step: &str) -> CallError {
+    CallError::classify_engine_error(&format!(
+        "Timed out {step}. Check your connection to the homeserver and try again."
+    ))
+}
 
 /// Capture resolution for the camera publication. `PublishOptions::camera`
 /// enables simulcast, so the engine picks layers per receiver.
@@ -148,13 +163,29 @@ impl CallBackend for Livekit {
             }
         };
 
+        let report = |phase: ConnectingPhase| {
+            if let Some(progress) = &request.progress {
+                let _ = progress.send(phase);
+            }
+        };
+        report(ConnectingPhase::LoadingRoom);
+
         if calling && options.format != MembershipFormat::RoomState {
-            open_slot(&room, &options).await?;
+            report(ConnectingPhase::OpeningSlot);
+            tokio::time::timeout(OPEN_SLOT_TIMEOUT, open_slot(&room, &options))
+                .await
+                .map_err(|_| timed_out("opening the call slot"))?
+                .map_err(classify)?;
         }
 
-        let engine = matrix_rtc_call_sdk::LiveKitCall::join(&room, options)
-            .await
-            .map_err(classify)?;
+        report(ConnectingPhase::Joining);
+        let engine = tokio::time::timeout(
+            JOIN_TIMEOUT,
+            matrix_rtc_call_sdk::LiveKitCall::join(&room, options),
+        )
+        .await
+        .map_err(|_| timed_out("joining the call"))?
+        .map_err(classify)?;
 
         *self.call.borrow_mut() = Some(engine);
         // Subscribe before anything can await a gap. The engine's channel is
