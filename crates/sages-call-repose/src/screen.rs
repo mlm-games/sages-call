@@ -203,91 +203,17 @@ pub struct ConnectingCall {
     pub error: Option<String>,
 }
 
-fn phase_copy(phase: sages_call::ConnectingPhase) -> (String, String) {
+fn phase_label(phase: sages_call::ConnectingPhase) -> &'static str {
     match phase {
-        sages_call::ConnectingPhase::Preparing => (
-            "Starting call…".to_owned(),
-            "Preparing audio and video.".to_owned(),
-        ),
-        sages_call::ConnectingPhase::LoadingRoom => (
-            "Loading room…".to_owned(),
-            "Getting the room's call state from your homeserver.".to_owned(),
-        ),
-        sages_call::ConnectingPhase::OpeningSlot => (
-            "Opening call…".to_owned(),
-            "Creating the call slot on your homeserver.".to_owned(),
-        ),
-        sages_call::ConnectingPhase::Joining => (
-            "Connecting to call…".to_owned(),
-            "Getting a call token and connecting to the media server.".to_owned(),
-        ),
+        sages_call::ConnectingPhase::Preparing => "Starting call…",
+        sages_call::ConnectingPhase::LoadingRoom => "Loading room…",
+        sages_call::ConnectingPhase::OpeningSlot => "Opening call…",
+        sages_call::ConnectingPhase::Joining => "Connecting to call…",
     }
 }
 
 fn elapsed_label(seconds: u64) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
-}
-
-fn connecting_steps(phase: sages_call::ConnectingPhase, elapsed: u64) -> View {
-    let steps = [
-        (
-            "Loading room state",
-            sages_call::ConnectingPhase::LoadingRoom,
-        ),
-        ("Opening call", sages_call::ConnectingPhase::OpeningSlot),
-        (
-            "Connecting to call server",
-            sages_call::ConnectingPhase::Joining,
-        ),
-    ];
-    let rows: Vec<View> = steps
-        .into_iter()
-        .map(|(label, step)| {
-            let done = phase > step
-                || (step == sages_call::ConnectingPhase::OpeningSlot
-                    && phase == sages_call::ConnectingPhase::Joining);
-            let active = phase == step;
-            let icon = if done {
-                Icon(icons::CHECK).size(Sp(16.0)).color(colour::accent())
-            } else if active {
-                CircularProgressIndicator(
-                    None,
-                    CircularProgressIndicatorConfig {
-                        size: Dp(18.0),
-                        color: colour::accent(),
-                        ..Default::default()
-                    },
-                )
-            } else {
-                UiBox(
-                    Modifier::new()
-                        .size(Dp(10.0), Dp(10.0))
-                        .clip_rounded(Dp(5.0))
-                        .background(colour::control_border()),
-                )
-                .child(Text(""))
-            };
-            let tint = if done || active {
-                colour::text_primary()
-            } else {
-                colour::text_secondary()
-            };
-            Row(Modifier::new().fill_max_width().gap(Dp(12.0)))
-                .with_children(vec![icon, Text(label).size(Sp(14.0)).color(tint)])
-        })
-        .collect();
-    let mut children = vec![Column(Modifier::new().gap(Dp(12.0))).with_children(rows)];
-    let hint = if elapsed >= 15 {
-        "Still waiting for the call server. You can cancel and try again."
-    } else {
-        "This can take a moment while the call server responds."
-    };
-    children.push(
-        Text(format!("{}\n{}", elapsed_label(elapsed), hint))
-            .size(Sp(12.0))
-            .color(colour::text_secondary()),
-    );
-    Column(Modifier::new().gap(Dp(18.0)).padding(Dp(8.0))).with_children(children)
 }
 
 pub fn connecting_call_screen(
@@ -303,11 +229,11 @@ pub fn connecting_call_screen(
         })
     });
     let seconds = elapsed.get();
-    let (heading, subtitle) = match &connecting.error {
-        Some(error) => ("Couldn't connect".to_owned(), error.clone()),
-        None => phase_copy(connecting.phase),
-    };
     let failed = connecting.error.is_some();
+    let (heading, detail) = match &connecting.error {
+        Some(error) => ("Couldn't connect", error.clone()),
+        None => (phase_label(connecting.phase), elapsed_label(seconds)),
+    };
     let mut center = vec![
         UiBox(
             Modifier::new()
@@ -327,10 +253,8 @@ pub fn connecting_call_screen(
                 },
             )
         })),
-        Text(heading).size(Sp(22.0)).color(colour::text_primary()),
-        Text(subtitle)
-            .size(Sp(14.0))
-            .color(colour::text_secondary()),
+        Text(heading).size(Sp(20.0)).color(colour::text_primary()),
+        Text(detail).size(Sp(13.0)).color(colour::text_secondary()),
     ];
     if failed {
         let cancel_close = cancel.clone();
@@ -346,23 +270,16 @@ pub fn connecting_call_screen(
                 pill_button("Close", colour::subtle_primary(), cancel_close),
             ]),
         );
-    } else {
-        center.push(connecting_steps(connecting.phase, seconds));
     }
     let bottom = if failed {
         Center(Modifier::new().fill_max_width().padding(Dp(16.0))).child(Text(""))
     } else {
         let cancel_call = cancel.clone();
-        Column(Modifier::new().gap(Dp(8.0)).padding(Dp(16.0))).child((
-            Center(Modifier::new().fill_max_width()).child(round_button(
-                icons::HANG_UP,
-                false,
-                true,
-                cancel_call,
-            )),
-            Text("Cancel")
-                .size(Sp(12.0))
-                .color(colour::text_secondary()),
+        Center(Modifier::new().fill_max_width().padding(Dp(16.0))).child(round_button(
+            icons::HANG_UP,
+            false,
+            true,
+            cancel_call,
         ))
     };
     shell(vec![
@@ -377,8 +294,16 @@ pub fn connecting_call_screen(
                 .color(colour::text_primary())
                 .single_line(),
         ),
-        Center(Modifier::new().weight(1.0).fill_max_width())
-            .child(Column(Modifier::new().gap(Dp(16.0)).padding(Dp(24.0))).with_children(center)),
+        Center(Modifier::new().weight(1.0).fill_max_width()).child(
+            Column(
+                Modifier::new()
+                    .fill_max_width()
+                    .align_items(AlignItems::CENTER)
+                    .gap(Dp(16.0))
+                    .padding(Dp(24.0)),
+            )
+            .with_children(center),
+        ),
         bottom,
     ])
 }
