@@ -278,9 +278,9 @@ fn connecting_steps(phase: sages_call::ConnectingPhase, elapsed: u64) -> View {
         .collect();
     let mut children = vec![Column(Modifier::new().gap(Dp(12.0))).with_children(rows)];
     let hint = if elapsed >= 15 {
-        "Taking longer than usual? Check your connection, or end the call and try again."
+        "Still waiting for the call server. You can cancel and try again."
     } else {
-        "This can take a moment while the server responds."
+        "This can take a moment while the call server responds."
     };
     children.push(
         Text(format!("{}\n{}", elapsed_label(elapsed), hint))

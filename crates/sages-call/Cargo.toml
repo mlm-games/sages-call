@@ -24,6 +24,7 @@ matrixrtc = [
     "dep:matrix-rtc-call",
     "dep:matrix-sdk",
     "dep:livekit-signaling",
+    "dep:rustls",
     "matrix-rtc-call-sdk/livekit",
     "matrix-rtc-call-sdk/matrix-sdk",
 ]
@@ -54,6 +55,7 @@ matrix-rtc-call-sdk = { workspace = true, optional = true }
 # `livekit_token`, backed by the SDK's `/rtc/livekit/get_token` endpoint.
 matrix-rtc-livekit = { workspace = true, optional = true }
 livekit-signaling = { version = "=0.1.7", optional = true }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"], optional = true }
 
 matrix-sdk = { workspace = true, optional = true }
 

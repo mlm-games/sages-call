@@ -38,9 +38,20 @@ const OPEN_SLOT_TIMEOUT: Duration = Duration::from_secs(15);
 const JOIN_TIMEOUT: Duration = Duration::from_secs(35);
 
 fn timed_out(step: &str) -> CallError {
-    CallError::classify_engine_error(&format!(
-        "Timed out {step}. Check your connection to the homeserver and try again."
-    ))
+    CallError::classify_engine_error(&format!("Timed out {step}. Try the call again."))
+}
+
+/// Both `aws-lc-rs` and `ring` end up enabled in the process, so Rustls cannot
+/// pick a process-level `CryptoProvider` on its own. LiveKit's signaling
+/// WebSocket builds a TLS config through the default provider and panics inside
+/// a Tokio worker without one, leaving the join hanging forever.
+fn install_crypto_provider() {
+    static INSTALLED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    INSTALLED.get_or_init(|| {
+        let _ = rustls::crypto::CryptoProvider::install_default(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        );
+    });
 }
 
 /// Capture resolution for the camera publication. `PublishOptions::camera`
@@ -115,6 +126,7 @@ impl CallBackend for Livekit {
         if self.is_joined() {
             return Err(CallError::AlreadyJoined);
         }
+        install_crypto_provider();
         let Some(target) = self.target.as_ref() else {
             return Err(CallError::Internal("call target already consumed".into()));
         };

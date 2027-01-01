@@ -6822,6 +6822,7 @@ dependencies = [
  "matrix-rtc-transport",
  "matrix-sdk",
  "miniter-audio",
+ "rustls",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
