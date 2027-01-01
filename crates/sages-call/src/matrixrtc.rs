@@ -174,8 +174,7 @@ impl CallBackend for Livekit {
             report(ConnectingPhase::OpeningSlot);
             tokio::time::timeout(OPEN_SLOT_TIMEOUT, open_slot(&room, &options))
                 .await
-                .map_err(|_| timed_out("opening the call slot"))?
-                .map_err(classify)?;
+                .map_err(|_| timed_out("opening the call slot"))??;
         }
 
         report(ConnectingPhase::Joining);
