@@ -266,8 +266,20 @@ pub fn connecting_call_screen(
                     .padding(Dp(8.0)),
             )
             .with_children(vec![
-                pill_button("Try again", colour::accent(), retry),
-                pill_button("Close", colour::subtle_primary(), cancel_close),
+                pill_button(
+                    "Try again",
+                    colour::accent(),
+                    colour::control_active_content(),
+                    true,
+                    retry,
+                ),
+                pill_button(
+                    "Close",
+                    colour::subtle_primary(),
+                    colour::text_primary(),
+                    true,
+                    cancel_close,
+                ),
             ]),
         );
     }
@@ -375,7 +387,13 @@ fn wake_call_view() {
 }
 
 fn shell(children: Vec<View>) -> View {
-    Column(Modifier::new().fill_max_size().background(colour::canvas())).with_children(children)
+    Column(
+        Modifier::new()
+            .fill_max_size()
+            .background(colour::canvas())
+            .system_bars_padding(),
+    )
+    .with_children(children)
 }
 
 // ---------------------------------------------------------------------------
@@ -402,9 +420,15 @@ fn lobby(
     let mut center_children = vec![preview];
     if let Some(join) = &presentation.join {
         let join = join.clone();
-        center_children.push(pill_button(text::JOIN_CALL, colour::accent(), move || {
-            join();
-        }));
+        center_children.push(pill_button(
+            text::JOIN_CALL,
+            colour::accent(),
+            colour::control_active_content(),
+            false,
+            move || {
+                join();
+            },
+        ));
     }
     ZStack(Modifier::new().fill_max_size()).with_children(vec![
         shell(vec![
@@ -414,9 +438,15 @@ fn lobby(
                 ui.clone(),
                 &presentation.invite_url,
             ),
-            Center(Modifier::new().weight(1.0)).child(
-                Column(Modifier::new().padding(Dp(24.0)).gap(Dp(24.0)))
-                    .with_children(center_children),
+            Center(Modifier::new().weight(1.0).fill_max_width()).child(
+                Column(
+                    Modifier::new()
+                        .fill_max_width()
+                        .align_items(AlignItems::CENTER)
+                        .padding(Dp(24.0))
+                        .gap(Dp(24.0)),
+                )
+                .with_children(center_children),
             ),
             controls(&handle, state, ui.clone(), presentation),
         ]),
@@ -573,8 +603,14 @@ fn stage(
         .filter(|tile| !(tile.is_local && tile.id.kind == TileKind::ScreenShare))
         .collect();
     if tiles.is_empty() {
-        return Center(Modifier::new().weight(1.0)).child(
-            Column(Modifier::new().gap(Dp(12.0))).child((
+        return Center(Modifier::new().weight(1.0).fill_max_width()).child(
+            Column(
+                Modifier::new()
+                    .fill_max_width()
+                    .align_items(AlignItems::CENTER)
+                    .gap(Dp(12.0)),
+            )
+            .child((
                 Icon(icons::PERSON)
                     .size(Sp(48.0))
                     .color(colour::text_secondary()),
@@ -616,6 +652,7 @@ fn stage(
     if let Some(focus) = spotlight {
         let expanded = ui_state.expanded.as_ref() == Some(&focus.id);
         let main = Row(Modifier::new()
+            .fill_max_width()
             .weight(1.0)
             .min_width(Dp::ZERO)
             .min_height(Dp::ZERO))
@@ -1130,20 +1167,22 @@ fn icon_button(symbol: Symbol, tint: Color, click: impl Fn() + 'static) -> View 
     )
 }
 
-fn pill_button(label: &str, background: Color, click: impl Fn() + 'static) -> View {
-    Button(
-        Modifier::new()
-            .fill_max_width()
-            .background(background)
-            .clip_rounded(Dp(24.0)),
-        click,
-        ButtonConfig::default(),
-        || {
-            Text(label)
-                .size(Sp(16.0))
-                .color(colour::control_active_content())
-        },
-    )
+fn pill_button(
+    label: &str,
+    background: Color,
+    content: Color,
+    full_width: bool,
+    click: impl Fn() + 'static,
+) -> View {
+    let mut modifier = Modifier::new()
+        .background(background)
+        .clip_rounded(Dp(24.0));
+    if full_width {
+        modifier = modifier.fill_max_width();
+    }
+    Button(modifier, click, ButtonConfig::default(), || {
+        Text(label).size(Sp(16.0)).color(content)
+    })
 }
 
 fn toast(message: &str) -> View {
@@ -1330,8 +1369,14 @@ fn minimized_bar(
                 !state.local.microphone_enabled,
             ),
         ),
-        Center(Modifier::new().weight(1.0)).child(
-            Column(Modifier::new().gap(Dp(2.0))).child((
+        Center(Modifier::new().weight(1.0).fill_max_width()).child(
+            Column(
+                Modifier::new()
+                    .fill_max_width()
+                    .align_items(AlignItems::CENTER)
+                    .gap(Dp(2.0)),
+            )
+            .child((
                 Text(name)
                     .size(Sp(14.0))
                     .color(colour::text_primary())
@@ -1387,8 +1432,15 @@ fn failure(handle: &CallHandle, state: &CallState) -> View {
         _ => ("Call ended", "The call has ended.".into()),
     };
     shell(vec![
-        Center(Modifier::new().weight(1.0)).child(
-            Column(Modifier::new().gap(Dp(16.0)).padding(Dp(24.0))).child((
+        Center(Modifier::new().weight(1.0).fill_max_width()).child(
+            Column(
+                Modifier::new()
+                    .fill_max_width()
+                    .align_items(AlignItems::CENTER)
+                    .gap(Dp(16.0))
+                    .padding(Dp(24.0)),
+            )
+            .child((
                 UiBox(
                     Modifier::new()
                         .size(Dp(64.0), Dp(64.0))

@@ -37,39 +37,47 @@ pub(super) fn banner(
         _ if state.local.is_screen_sharing => (text::SHARING_BANNER.to_owned(), "Stop", false),
         _ => return UiBox(Modifier::new()),
     };
-    Row(Modifier::new()
-        .fill_max_width()
-        .padding(Dp(8.0))
-        .background(if failed {
-            colour::subtle_primary()
-        } else {
-            colour::sharing_banner()
-        })
-        .align_items(AlignItems::CENTER)
-        .gap(Dp(10.0)))
-    .child((
-        Icon(if failed {
-            icons::ERROR
-        } else {
-            icons::SCREEN_SHARE
-        })
-        .size(Sp(20.0))
-        .color(if failed {
-            colour::critical()
-        } else {
-            colour::text_primary()
-        }),
-        Text(label)
-            .single_line()
-            .size(Sp(14.0))
-            .color(colour::text_primary())
-            .modifier(Modifier::new().weight(1.0).min_width(Dp::ZERO)),
-        pill_button(
-            action,
-            colour::bar_background(),
-            stop_share(handle, presentation),
-        ),
-    ))
+    let stop = stop_share(handle, presentation);
+    Center(Modifier::new().fill_max_width().padding(Dp(8.0))).child(
+        Row(Modifier::new()
+            .background(if failed {
+                colour::subtle_primary()
+            } else {
+                colour::sharing_banner()
+            })
+            .clip_rounded(Dp(24.0))
+            .max_width(Dp(360.0))
+            .padding(Dp(8.0))
+            .align_items(AlignItems::CENTER)
+            .gap(Dp(10.0)))
+        .child((
+            Icon(if failed {
+                icons::ERROR
+            } else {
+                icons::SCREEN_SHARE
+            })
+            .size(Sp(20.0))
+            .color(if failed {
+                colour::critical()
+            } else {
+                colour::text_primary()
+            }),
+            Text(label)
+                .single_line()
+                .size(Sp(14.0))
+                .color(colour::text_primary())
+                .modifier(Modifier::new().weight(1.0).min_width(Dp::ZERO)),
+            Button(
+                Modifier::new()
+                    .background(colour::bar_background())
+                    .clip_rounded(Dp(16.0))
+                    .padding(Dp(8.0)),
+                stop,
+                ButtonConfig::default(),
+                move || Text(action).size(Sp(14.0)).color(colour::text_primary()),
+            ),
+        )),
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -263,7 +271,7 @@ pub(super) fn controls(
     ));
     let gap =
         ((width - 24.0 - actions.len() as f32 * 48.0) / (actions.len() - 1) as f32).clamp(2.0, 8.0);
-    Center(Modifier::new().fill_max_width().padding(Dp(8.0))).child(
+    Center(Modifier::new().fill_max_width().padding(Dp(14.0))).child(
         Row(Modifier::new()
             .gap(Dp(gap))
             .background(colour::subtle_secondary())

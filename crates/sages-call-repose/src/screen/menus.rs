@@ -205,6 +205,8 @@ pub(super) fn share_sheet(controls: Option<&ShareControls>, ui: Signal<CallUi>) 
         rows.push(pill_button(
             "Refresh",
             colour::subtle_secondary(),
+            colour::text_primary(),
+            true,
             move || refresh(ShareAction::List),
         ));
     }
