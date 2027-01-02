@@ -1338,83 +1338,90 @@ fn minimized_bar(
 ) -> View {
     let name = presentation.title.to_owned();
     let sharing = sharing(state, presentation);
-    Row(Modifier::new()
-        .fill_max_width()
-        .height(Dp(56.0))
-        .padding(Dp(4.0))
-        .align_items(AlignItems::CENTER)
-        .background(colour::bar_background())
-        .on_click({
-            let ui = ui.clone();
-            move || {
-                ui.set(CallUi {
-                    minimized: false,
-                    ..ui.get()
-                })
-            }
-        }))
-    .child((
-        round_button(
-            if state.local.microphone_enabled {
-                icons::MIC
-            } else {
-                icons::MIC_OFF
-            },
-            !state.local.microphone_enabled,
-            false,
-            media_action(
-                handle,
-                presentation.set_media.clone(),
-                CallMedia::Microphone,
-                !state.local.microphone_enabled,
-            ),
-        ),
-        Center(Modifier::new().weight(1.0).fill_max_width()).child(
-            Column(
-                Modifier::new()
-                    .fill_max_width()
-                    .align_items(AlignItems::CENTER)
-                    .gap(Dp(2.0)),
-            )
-            .child((
-                Text(name)
-                    .size(Sp(14.0))
-                    .color(colour::text_primary())
-                    .single_line(),
-                Text(if sharing {
-                    text::SHARING_BANNER.to_owned()
-                } else {
-                    participant_label(state)
-                })
-                .size(Sp(11.0))
-                .single_line()
-                .color(if sharing {
-                    colour::sharing_accent()
-                } else {
-                    colour::text_secondary()
-                }),
-            )),
-        ),
-        if sharing {
+    Column(
+        Modifier::new()
+            .fill_max_width()
+            .status_bars_padding()
+            .background(colour::bar_background()),
+    )
+    .child(
+        Row(Modifier::new()
+            .fill_max_width()
+            .height(Dp(56.0))
+            .padding(Dp(4.0))
+            .align_items(AlignItems::CENTER)
+            .on_click({
+                let ui = ui.clone();
+                move || {
+                    ui.set(CallUi {
+                        minimized: false,
+                        ..ui.get()
+                    })
+                }
+            }))
+        .child((
             round_button(
-                icons::STOP_SHARING,
-                true,
+                if state.local.microphone_enabled {
+                    icons::MIC
+                } else {
+                    icons::MIC_OFF
+                },
+                !state.local.microphone_enabled,
                 false,
-                stop_share(handle, presentation),
-            )
-        } else {
-            UiBox(Modifier::new())
-        },
-        round_button(icons::HANG_UP, true, true, {
-            let handle = handle.clone();
-            move || {
+                media_action(
+                    handle,
+                    presentation.set_media.clone(),
+                    CallMedia::Microphone,
+                    !state.local.microphone_enabled,
+                ),
+            ),
+            Center(Modifier::new().weight(1.0).fill_max_width()).child(
+                Column(
+                    Modifier::new()
+                        .fill_max_width()
+                        .align_items(AlignItems::CENTER)
+                        .gap(Dp(2.0)),
+                )
+                .child((
+                    Text(name)
+                        .size(Sp(14.0))
+                        .color(colour::text_primary())
+                        .single_line(),
+                    Text(if sharing {
+                        text::SHARING_BANNER.to_owned()
+                    } else {
+                        participant_label(state)
+                    })
+                    .size(Sp(11.0))
+                    .single_line()
+                    .color(if sharing {
+                        colour::sharing_accent()
+                    } else {
+                        colour::text_secondary()
+                    }),
+                )),
+            ),
+            if sharing {
+                round_button(
+                    icons::STOP_SHARING,
+                    true,
+                    false,
+                    stop_share(handle, presentation),
+                )
+            } else {
+                UiBox(Modifier::new())
+            },
+            round_button(icons::HANG_UP, true, true, {
                 let handle = handle.clone();
-                spawn_detached(async move {
-                    let _ = handle.leave().await;
-                });
-            }
-        }),
-    ))
+                move || {
+                    let handle = handle.clone();
+                    spawn_detached(async move {
+                        let _ = handle.leave().await;
+                    });
+                }
+            }),
+        )),
+    )
 }
 
 fn failure(handle: &CallHandle, state: &CallState) -> View {
