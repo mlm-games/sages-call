@@ -32,25 +32,26 @@ use crate::state::{RenderHint, SessionLifecycle, TileId};
 
 /// Which membership dialect to put on the wire.
 ///
-/// The engine defaults to [`Off`](Self::Off): current MSC4143 and MSC4354 only,
-/// the one mode that interoperates with a spec-current peer. Element Call reads
-/// neither of the shapes that implies, so being seen by it means matching the
-/// mode its deployment runs.
+/// [`StateEvents`](Self::StateEvents) — Element Call's `compatibility` mode —
+/// is the default, the same default Element Call and Element X ship: matrix.org
+/// and every lk-jwt-service homeserver advertise only the legacy `livekit` +
+/// `livekit_service_url` transport, which the spec-current dialect cannot use.
+/// Joining in that mode is what makes a Sages call work against matrix.org
+/// with today's Element X.
 ///
-/// Element Call's older `compatibility` mode — membership as
-/// `org.matrix.msc3401.call.member` room state — is [`StateEvents`](Self::StateEvents).
-/// Its `matrix_2_0` dialect is no longer written by matrix-rust-rtc v0.5;
-/// [`StickyEvents`](Self::StickyEvents) is kept only as a warned no-op that
-/// joins in the spec-current format.
+/// [`Off`](Self::Off) is current MSC4143 and MSC4354 only, the one mode that
+/// interoperates with a spec-current peer on a homeserver advertising
+/// `m.livekit`. [`StickyEvents`](Self::StickyEvents) is kept only as a warned
+/// no-op that joins in the spec-current format.
 ///
 /// A [`StateEvents`](Self::StateEvents) call is not visible to spec-current
 /// peers at all. [`StickyEvents`](Self::StickyEvents) no longer changes the
 /// wire format; the real backend logs a warning and joins spec-current.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ElementCallCompat {
-    #[default]
     Off,
     StickyEvents,
+    #[default]
     StateEvents,
 }
 

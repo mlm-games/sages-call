@@ -24,11 +24,11 @@ thiserror = "2"
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 
 matrix-rtc-media = { path = "crates/matrix-rtc-media" }
-matrix-rtc-core = { git = "https://github.com/element-hq/matrix-rust-rtc", tag = "v0.5.0" }
-matrix-rtc-call = { git = "https://github.com/element-hq/matrix-rust-rtc", tag = "v0.5.0" }
-matrix-rtc-transport = { git = "https://github.com/element-hq/matrix-rust-rtc", tag = "v0.5.0" }
-matrix-rtc-call-sdk = { git = "https://github.com/element-hq/matrix-rust-rtc", tag = "v0.5.0" }
-matrix-rtc-livekit = { git = "https://github.com/element-hq/matrix-rust-rtc", tag = "v0.5.0" }
+matrix-rtc-core = { git = "https://github.com/element-hq/matrix-rust-rtc", tag = "v0.6.1" }
+matrix-rtc-call = { git = "https://github.com/element-hq/matrix-rust-rtc", tag = "v0.6.1" }
+matrix-rtc-transport = { git = "https://github.com/element-hq/matrix-rust-rtc", tag = "v0.6.1" }
+matrix-rtc-call-sdk = { git = "https://github.com/element-hq/matrix-rust-rtc", tag = "v0.6.1" }
+matrix-rtc-livekit = { git = "https://github.com/element-hq/matrix-rust-rtc", tag = "v0.6.1" }
 # The engine's `LiveKitCall::join` takes a `matrix_sdk::Room`. Every crate in the
 # graph must therefore resolve matrix-sdk to the same source. matrix-rust-rtc
 # pins upstream main; the [patch] below redirects it to Sages' fork, which is
@@ -45,7 +45,7 @@ matrix-sdk = { git = "https://github.com/mlm-games/matrix-rust-sdk", rev = "5a84
 [patch."https://github.com/element-hq/matrix-rust-rtc"]
 matrix-rtc-matrix-sdk = { path = "crates/matrix-rtc-matrix-sdk" }
 
-[patch."https://github.com/element-hq/matrix-rust-rtc?tag=v0.5.0"]
+[patch."https://github.com/element-hq/matrix-rust-rtc?tag=v0.6.1"]
 matrix-rtc-matrix-sdk = { path = "crates/matrix-rtc-matrix-sdk" }
 
 [patch."https://github.com/matrix-org/matrix-rust-sdk"]

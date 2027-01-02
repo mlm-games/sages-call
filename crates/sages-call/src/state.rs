@@ -224,7 +224,6 @@ impl RenderHint {
             enabled: true,
             visible: self.visible && !self.low_bandwidth,
             detail,
-            low_bandwidth: self.low_bandwidth,
         }
     }
 }

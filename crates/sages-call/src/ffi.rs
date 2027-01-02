@@ -608,13 +608,13 @@ impl From<crate::errors::CallError> for FfiCallError {
 
 #[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FfiElementCallCompat {
-    /// Current MSC4143 and MSC4354 only. The default, and the only mode a
-    /// spec-current peer can read.
+    /// Current MSC4143 and MSC4354 only. The only mode a spec-current peer
+    /// can read; requires a homeserver advertising `m.livekit`.
     Off,
     /// Element Call's former `matrix_2_0` mode. matrix-rust-rtc v0.5 no longer
     /// writes that dialect: the real backend warns and joins spec-current.
     StickyEvents,
-    /// The `compatibility` mode — membership as pre-MSC4354 room state, and the
+    /// The `compatibility` mode — membership as pre-MSC4354 room state, the
     /// default in both Element Call implementations. Nothing about such a call
     /// is visible to a spec-current peer.
     StateEvents,
@@ -810,12 +810,8 @@ pub struct FfiCall {
 
 impl Drop for FfiCall {
     fn drop(&mut self) {
-        let tasks = std::mem::take(
-            &mut *self
-                .tasks
-                .lock()
-                .unwrap_or_else(|error| error.into_inner()),
-        );
+        let tasks =
+            std::mem::take(&mut *self.tasks.lock().unwrap_or_else(|error| error.into_inner()));
         for task in tasks {
             task.abort();
         }

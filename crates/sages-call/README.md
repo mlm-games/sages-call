@@ -56,7 +56,7 @@ must use that fork and replicate the `[patch]` tables in its own root manifest �
 Cargo does not propagate a dependency's `[patch]`. The token itself is obtained
 through the host backend `livekit_token`, which sends the homeserver's MSC4195
 `/rtc/livekit/get_token` request with the SDK's own ruma types; no OpenID token
-or legacy `/sfu/get` exchange is involved in the spec-current flow.
+or legacy `/sfu/get` exchange is involved in the compatibility flow.
 
 The same dependency alignment is what turns sticky membership on: membership is
 a sticky event, fed by sliding sync's `sticky_events` extension, which
@@ -100,7 +100,7 @@ with a spec-current peer in another.
 |---|---|---|
 | `slot_id` | `m.call#ROOM` | — |
 | `livekit_service_url_fallback` | `None` → engine discovery via `/rtc/transports` | An explicit SFU WebSocket URL overrides discovery |
-| `element_call_compat` | `Off` (spec-current only) | `StateEvents` matches Element Call's older room-state dialect; `StickyEvents` is now a no-op — v0.5 no longer writes the 2025 sticky dialect and logs a warning |
+| `element_call_compat` | `StateEvents` (Element Call `compatibility`, the default) | `Off` for spec-current MSC4143 joins; `StickyEvents` is now a no-op |
 | `require_cross_signed_sender` | `true` (MSC4153) | `true` discards a key from a device that is not cross-signed: the roster and tiles render and the audio is silently undecryptable |
 
 The last one is the trap. It is an engine default with a real consequence — a
